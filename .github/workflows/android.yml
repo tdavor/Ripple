@@ -1,4 +1,4 @@
-name: Ripple Android - Local Windows
+name: Ripple Android - Appwrite Windows
 on:
   push:
     branches:
@@ -134,13 +134,10 @@ jobs:
             Write-Host 'Android SDK not found. Source tests can continue; APK generation requires an SDK.'
           }
           exit 0
-      - name: Backend dependencies and tests
-        working-directory: functions
+      - name: Appwrite backend dependencies and tests
+        working-directory: appwrite-backend
         run: |
-          $ErrorActionPreference = 'Stop'
-          if (!(Test-Path -LiteralPath 'package.json' -PathType Leaf)) { throw "Backend package.json missing in $PWD" }
-          Write-Host "Backend working directory: $PWD"
-          npm.cmd install --no-audit --no-fund
+          npm.cmd install
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm.cmd run check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -214,20 +211,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           flutter.bat doctor -v
           exit 0
-      - name: Build local development APK (no cloud config)
-        id: apk
+      - name: Build Appwrite APK
+        env:
+          APPWRITE_PROJECT_ID: ${{ vars.APPWRITE_PROJECT_ID }}
+          APPWRITE_ENDPOINT: ${{ vars.APPWRITE_ENDPOINT }}
         run: |
           $ErrorActionPreference = 'Stop'
-          flutter.bat build apk --debug --dart-define=RIPPLE_LOCAL=true
+          if (!$env:APPWRITE_ENDPOINT) { $env:APPWRITE_ENDPOINT = 'https://fra.cloud.appwrite.io/v1' }
+          flutter.bat build apk --debug "--dart-define=APPWRITE_PROJECT_ID=$env:APPWRITE_PROJECT_ID" "--dart-define=APPWRITE_ENDPOINT=$env:APPWRITE_ENDPOINT"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $dir = 'C:\RippleBuilds'
           New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item 'build/app/outputs/flutter-apk/app-debug.apk' (Join-Path $dir 'Ripple-local-debug.apk') -Force
-          "Local APK: C:\RippleBuilds\Ripple-local-debug.apk" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          Copy-Item 'build/app/outputs/flutter-apk/app-debug.apk' (Join-Path $dir 'Ripple-appwrite-debug.apk') -Force
+          if (!$env:APPWRITE_PROJECT_ID) { "Compile-only APK: Appwrite project ID missing." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append }
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
-          name: Ripple-local-debug
+          name: Ripple-appwrite-debug
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 7

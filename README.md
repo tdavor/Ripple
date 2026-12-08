@@ -1,3 +1,19 @@
+# Ripple Appwrite migration (closed beta)
+
+This branch uses Appwrite Cloud exclusively in the Android client. No Firebase SDK, server, tunnel or IP entry required. Old Firebase source and exports are preserved, not deployed.
+
+## Setup (Free project only)
+1. Create a Free organization and Ripple project in Frankfurt at https://cloud.appwrite.io. Register Android platform package se.kutija.ripple. Enable anonymous authentication.
+2. TablesDB: create database ID ripple, table ID beta_state; permissions empty, row security disabled. Create required mediumtext column payload and integer revision. Create row ID state, revision 0, payload {"users":{},"drifts":{},"notices":{},"garbage":[],"deletedAccounts":[]}. No client read/write.
+3. Storage: bucket ID ripple_photos, private, max file size 180000 bytes, jpg allowed. No client permissions.
+4. Functions: create ripple-api, Node.js 22, root appwrite-backend, entry src/index.js, install npm install, execute role Users (authenticated including anonymous), scopes rows.read, rows.write, files.read, files.write, sessions.write as available. Configure no public execution. Deploy code from this branch only. Do not send API keys to phones or chat.
+5. Set GitHub repository variables APPWRITE_PROJECT_ID and APPWRITE_ENDPOINT (e.g. https://fra.cloud.appwrite.io/v1), then rerun the Appwrite branch build. Without these the APK is compile-only.
+6. Moderator: add user label ripple_moderator via Appwrite Console, not client. Test two distinct accounts and validate every endpoint against actual cloud.
+
+This is a bounded implementation for a private beta, not production: 20 accounts, 100 photo records, 256 KiB serialized metadata, 5 uploads/day/account, 180 KB photo limit. A transaction revision guards shared state. Appwrite transaction API and file response sizes must be verified in live integration. Manual moderation only. Push and analytics disabled. Physical deletion of flagged/deleted files and Appwrite user records, scheduled ageing, full discovery/rescue edge cases and normalized tables are still outstanding; do not distribute to public before completion. Free quotas are provider limits, not guarantees of availability. Existing Firebase data is not migrated. Use non-sensitive test photos.
+
+CI local APK: C:\RippleBuilds\Ripple-appwrite-debug.apk. GitHub artifacts may still be quota-blocked.
+
 ## Remote private testing without manually entered codes
 
 Run the local Firebase server first, then double-click scripts/start-remote.bat. This opens registration and launches a loopback-only gateway plus Cloudflare Quick Tunnel. Copy the actual HTTPS trycloudflare.com address shown in the cloudflared window. Testers enter only this URL; the app generates a random 256-bit bearer credential and stores it in Android app-private preferences per exact tunnel hostname. No Firebase token reaches the phone. New registrations are capped at 20 active remote accounts (90-day test credential lifetime). Anyone with the URL can use an available slot while registration is open; this is not an identity verification or production security system.

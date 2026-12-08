@@ -3,10 +3,7 @@ import 'dart:typed_data';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
-import 'development.dart';
 import 'world.dart';
 import 'screens.dart' show go, toast, space, eyebrow, title, SendScreen, IncomingScreen, panel, muted, photo;
 import 'main.dart' show red;
@@ -55,20 +52,13 @@ class HomeJourneyPanel extends StatefulWidget {
 }
 class _HomeJourneyPanelState extends State<HomeJourneyPanel> with WidgetsBindingObserver{
  Map<String,dynamic>? quest;int unread=0;bool busy=false;String? error;
- StreamSubscription<RemoteMessage>? messages;StreamSubscription<RemoteMessage>? opened;StreamSubscription<String>? tokens;
  Timer? rollover, refreshTimer;
  RippleApi get api=>widget.session.api;
  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);refresh();
- if(!localDevelopment){
- messages=FirebaseMessaging.onMessage.listen((m){if(m.data['type']=='discovery'&&mounted){refresh();toast(context,'A new Ripple discovery is waiting.');}});
- opened=FirebaseMessaging.onMessageOpenedApp.listen((m){if(m.data['type']=='discovery'&&mounted)openDiscoveries();});
- tokens=FirebaseMessaging.instance.onTokenRefresh.listen((token)async{try{final prefs=await SharedPreferences.getInstance();if(mounted&&widget.session.registered&&(prefs.getBool('ripple_push')??false))await api.call('discoveryPush',{'token':token});}catch(_){}});
- syncToken();}
  refreshTimer=Timer.periodic(const Duration(minutes:2),(_){if(mounted&&ModalRoute.of(context)?.isCurrent==true)refresh();});
  }
- Future<void> syncToken()async{if(localDevelopment)return;try{final prefs=await SharedPreferences.getInstance();if(!mounted)return;if(!(prefs.getBool('ripple_push')??false)){await FirebaseMessaging.instance.setAutoInitEnabled(false);return;}final settings=await FirebaseMessaging.instance.getNotificationSettings();if(settings.authorizationStatus==AuthorizationStatus.authorized||settings.authorizationStatus==AuthorizationStatus.provisional){await FirebaseMessaging.instance.setAutoInitEnabled(true);final token=await FirebaseMessaging.instance.getToken();if(token!=null&&mounted&&widget.session.registered)await api.call('discoveryPush',{'token':token});}else if(mounted){await api.call('discoveryPush',{'token':null});await prefs.setBool('ripple_push',false);await FirebaseMessaging.instance.setAutoInitEnabled(false);await FirebaseMessaging.instance.deleteToken();}}catch(_){}}
- @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed){refresh();syncToken();}}
- @override void dispose(){WidgetsBinding.instance.removeObserver(this);messages?.cancel();opened?.cancel();tokens?.cancel();rollover?.cancel();refreshTimer?.cancel();super.dispose();}
+ @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed){refresh();}}
+ @override void dispose(){WidgetsBinding.instance.removeObserver(this);rollover?.cancel();refreshTimer?.cancel();super.dispose();}
  Future<void> refresh()async{
  if(busy||!mounted)return;setState((){busy=true;error=null;});
  try{final q=await api.call('dailyChallenge');if(!mounted)return;setState((){quest=object(q['quest']);unread=countOf(q['unread']);});rollover?.cancel();final ms=countOf(quest!['expiresAt'])-countOf(q['serverNow']);rollover=Timer(Duration(milliseconds:math.max(1000,ms+1000)),refresh);}
@@ -206,10 +196,9 @@ class DiscoveriesScreen extends StatefulWidget{
  @override State<DiscoveriesScreen> createState()=>_DiscoveriesScreenState();
 }
 class _DiscoveriesScreenState extends State<DiscoveriesScreen>{
- List<Map<String,dynamic>> items=[];String? next,error;bool busy=true,push=false,changing=false;
+ List<Map<String,dynamic>> items=[];String? next,error;bool busy=true;
  @override void initState(){super.initState();load();}
- Future<void> load({bool more=false})async{setState((){busy=true;error=null;});try{final r=await widget.api.call('discoveries',{if(more)'after':next});if(mounted)setState((){items=[if(more)...items,...objects(r['items'])];next=r['next'] as String?;push=r['pushEnabled']==true;});}catch(e){if(mounted)setState(()=>error=errorText(e));}finally{if(mounted)setState(()=>busy=false);}}
- Future<void> toggle(bool enabled)async{setState(()=>changing=true);try{String? token;if(enabled){final settings=await FirebaseMessaging.instance.requestPermission();if(settings.authorizationStatus!=AuthorizationStatus.authorized&&settings.authorizationStatus!=AuthorizationStatus.provisional)throw StateError('Notification permission not granted');await FirebaseMessaging.instance.setAutoInitEnabled(true);token=await FirebaseMessaging.instance.getToken();if(token==null)throw StateError('Notifications unavailable');}await widget.api.call('discoveryPush',{'token':token});final prefs=await SharedPreferences.getInstance();await prefs.setBool('ripple_push',enabled);if(!enabled){try{await FirebaseMessaging.instance.setAutoInitEnabled(false);await FirebaseMessaging.instance.deleteToken();}catch(_){}}if(mounted)setState(()=>push=enabled);}catch(e){if(enabled&&!push){try{await FirebaseMessaging.instance.setAutoInitEnabled(false);await FirebaseMessaging.instance.deleteToken();}catch(_){}}if(mounted)toast(context,e is StateError?e.message.toString():errorText(e));}finally{if(mounted)setState(()=>changing=false);}}
+ Future<void> load({bool more=false})async{setState((){busy=true;error=null;});try{final r=await widget.api.call('discoveries',{if(more)'after':next});if(mounted)setState((){items=[if(more)...items,...objects(r['items'])];next=r['next'] as String?;});}catch(e){if(mounted)setState(()=>error=errorText(e));}finally{if(mounted)setState(()=>busy=false);}}
  Future<void> read(List<String> ids)async{try{for(var i=0;i<ids.length;i+=40){await widget.api.call('readDiscoveries',{'ids':ids.skip(i).take(40).toList()});}if(mounted)setState((){for(final d in items){if(ids.contains(d['id']))d['read']=true;}});}catch(e){if(mounted)toast(context,errorText(e));}}
  String message(Map<String,dynamic> n){
  switch(n['kind']){
@@ -223,7 +212,7 @@ class _DiscoveriesScreenState extends State<DiscoveriesScreen>{
  }}
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Discoveries'),actions:[IconButton(onPressed:busy?null:()=>load(),icon:const Icon(Icons.refresh))]),body:ListView(padding:const EdgeInsets.all(20),children:[
  eyebrow('UNEXPECTED LITTLE MOMENTS'),space(),title(context,'Look how far they went.'),space(12),
- SwitchListTile(contentPadding:EdgeInsets.zero,value:push,onChanged:localDevelopment||busy||changing?null:toggle,title:const Text('Discovery notifications'),subtitle:const Text(localDevelopment?'Local mode: in-app discoveries only.':'Optional Android notifications. In-app discoveries are always available.')),
+ const Text('In-app discoveries are available. Push notifications are not enabled in the cloud test.'),
  if(items.any((d)=>d['read']!=true))TextButton(onPressed:()=>read(items.where((d)=>d['read']!=true).map((d)=>d['id'] as String).toList()),child:const Text('Mark visible discoveries as read')),
  if(error!=null)Text(error!),if(busy&&items.isEmpty)const Center(child:CircularProgressIndicator()),if(!busy&&items.isEmpty)const Text('Your next discovery is waiting somewhere in the world.',style:TextStyle(color:muted)),
  ...items.map((d)=>TweenAnimationBuilder<double>(key:ValueKey(d['id']),tween:Tween(begin:d['read']==true?1:.92,end:1),duration:const Duration(milliseconds:500),curve:Curves.easeOutBack,builder:(context,v,child)=>Transform.scale(scale:v,child:child),child:Card(color:panel,child:InkWell(borderRadius:BorderRadius.circular(12),onTap:()async{await read([d['id'] as String]);if(mounted)go(context,PassportScreen(api:widget.api,world:widget.world,id:d['driftId'] as String));},child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[if(d['read']!=true)const Text('NEW DISCOVERY',style:TextStyle(color:red,fontSize:10,letterSpacing:1.5)),...objects(d['notices']).map((n)=>Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Text(message(n),style:const TextStyle(fontSize:16,fontWeight:FontWeight.w600)))),Text(dateLabel(d['createdAt']),style:const TextStyle(color:muted,fontSize:11)),const Align(alignment:Alignment.centerRight,child:Icon(Icons.chevron_right,color:red))])))))),
