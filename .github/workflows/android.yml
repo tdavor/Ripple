@@ -13,7 +13,7 @@ concurrency:
 jobs:
   checks:
     # Never execute fork pull requests or untrusted PR code on the owner's PC.
-    if: github.repository == 'tdavor/Ripple' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.repository == 'tdavor/Ripple' && github.event.repository.private == true && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, Windows, X64, ripple]
     timeout-minutes: 60
     defaults:
@@ -68,8 +68,8 @@ jobs:
             Copy-Item -LiteralPath $local -Destination $target -Force
           } else {
             Write-Host 'No Firebase configuration; checks passed but APK build skipped.'
-            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value 'APK skipped: configure Firebase on the local runner.'
-            "built=false" >> $env:GITHUB_OUTPUT
+            'APK skipped: configure Firebase on the local runner.' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            "built=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
             exit 0
           }
           try {
@@ -80,7 +80,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             flutter.bat build apk --debug
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            "built=true" >> $env:GITHUB_OUTPUT
+            "built=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           } finally {
             Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
           }
