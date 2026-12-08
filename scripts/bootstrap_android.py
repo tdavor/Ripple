@@ -34,6 +34,11 @@ for gradle in [root/'android/app/build.gradle.kts',root/'android/app/build.gradl
                 s = re.sub(r'^dependencies\s*\{', lambda m: m.group(0) + '\n    ' + dep, s, count=1, flags=re.M)
             else:
                 s += '\n\ndependencies {\n    ' + dep + '\n}\n'
+        # Explicit R8 and resource shrinking for the optimized beta.
+        if 'isMinifyEnabled' not in s and not re.search(r'\bminifyEnabled\b', s):
+            shrink = '\n            isMinifyEnabled = true\n            isShrinkResources = true' if kotlin else '\n            minifyEnabled true\n            shrinkResources true'
+            s, count = re.subn(r'\brelease\s*\{', lambda m: m.group(0) + shrink, s, count=1)
+            if count != 1: sys.exit('Could not locate Android release build type.')
         gradle.write_text(s)
 # Generate a vector launcher icon, replacing the Flutter stock icon.
 res=root/'android/app/src/main/res';drawable=res/'drawable';drawable.mkdir(exist_ok=True)

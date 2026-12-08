@@ -22,7 +22,7 @@ class RippleApi {
  Future<void> connect()async{try{await account.get();}on AppwriteException catch(e){if(e.code!=401)rethrow;await account.createAnonymousSession();}}
  Future<Map<String,dynamic>> call(String name,[Map<String,dynamic> args=const {}])async{
   final r=await functions.createExecution(functionId:functionId,body:jsonEncode({'action':name,'args':args}),headers:const {'content-type':'application/json'},xasync:false);
-  if(r.responseBody.isEmpty)throw const RippleFailure('Backend unavailable.');
+  if(r.responseBody.isEmpty)throw RippleFailure('Backend execution failed (HTTP ${r.responseStatusCode}). Check Appwrite execution logs.');
   final b=object(jsonDecode(r.responseBody));
   if(b['error']!=null)throw RippleFailure(b['error'].toString());
   return object(b['result']);

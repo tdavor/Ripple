@@ -3,24 +3,31 @@ import {ApiError,initialState,run,readOnly} from './engine.js';
 const db='/tablesdb/ripple/tables/beta_state/rows/state',files='/storage/buckets/ripple_photos/files';
 const MAX_STATE=262144;
 export default async ({req,res,error})=>{
+ let stage='authentication';
  const endpoint=process.env.APPWRITE_FUNCTION_API_ENDPOINT,project=process.env.APPWRITE_FUNCTION_PROJECT_ID,key=req.headers['x-appwrite-key'],jwt=req.headers['x-appwrite-user-jwt'];
  const call=async(path,{method='GET',body,jwtOnly=false,binary=false}={})=>{
-  const headers={'x-appwrite-project':project,...(jwtOnly?{'x-appwrite-jwt':jwt}:{'x-appwrite-key':key})};
+  const headers={'accept':'application/json','x-appwrite-response-format':'2.7.2','x-appwrite-project':project,...(jwtOnly?{'x-appwrite-jwt':jwt}:{'x-appwrite-key':key})};
   if(body&&!(body instanceof FormData)){headers['content-type']='application/json';body=JSON.stringify(body);}
   const r=await fetch(endpoint+path,{method,headers,body,redirect:'error',signal:AbortSignal.timeout(7000)});
-  if(!r.ok){const e=new ApiError('Backend request failed',r.status);throw e;}if(r.status===204)return {};return binary?Buffer.from(await r.arrayBuffer()):r.json();
+  if(!r.ok){const info=await r.json().catch(()=>({}));const type=typeof info.type==='string'&&/^[a-z0-9_]{1,100}$/.test(info.type)?info.type:'unknown';error('Appwrite upstream: '+stage+' '+method+' HTTP '+r.status+' '+type);const e=new ApiError('Backend '+stage+' failed (HTTP '+r.status+', '+type+')',r.status);throw e;}if(r.status===204)return {};return binary?Buffer.from(await r.arrayBuffer()):r.json();
  };
  async function change(actor,action,args){
+  stage='read';
   if(readOnly.has(action)){const row=await call(db);return run(JSON.parse(row.payload),actor,action,args);}
-  const tx=await call('/tablesdb/transactions',{method:'POST',body:{ttl:30}});
+  stage='transaction create';
+  const tx=await call('/tablesdb/transactions',{method:'POST',body:{}});
   const path='/tablesdb/transactions/'+tx.$id;
   try{
    // Stage an increment before reading state, so concurrent writes conflict.
+   stage='transaction revision';
    await call(db+'/revision/increment',{method:'PATCH',body:{value:1,transactionId:tx.$id}});
+   stage='transaction read';
    const row=await call(db+'?transactionId='+encodeURIComponent(tx.$id));
    const state=JSON.parse(row.payload),result=run(state,actor,action,args),payload=JSON.stringify(state);
    if(Buffer.byteLength(payload)>MAX_STATE)throw new ApiError('Closed beta metadata limit reached',429);
+   stage='transaction write';
    await call(db,{method:'PATCH',body:{data:{payload},transactionId:tx.$id}});
+   stage='transaction commit';
    await call(path,{method:'PATCH',body:{commit:true}});return result;
   }catch(e){await call(path,{method:'PATCH',body:{rollback:true}}).catch(()=>{});if(e.status===409)throw new ApiError('Another request is updating Ripple. Retry.',409);throw e;}
  }
