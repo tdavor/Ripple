@@ -12,7 +12,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   checks:
-    # Never execute fork pull requests or untrusted PR code on the owner's PC.
+    # Only run trusted push/manual jobs after the repository is private.
+    # Dedicated Ripple runner registration is required.
     if: github.repository == 'tdavor/Ripple' && github.event.repository.private == true && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, Windows, X64, ripple]
     timeout-minutes: 60
