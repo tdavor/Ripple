@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate platform scaffold using locally installed Flutter; preserve app source."""
-import pathlib, subprocess, shutil, tempfile, sys
+import pathlib, subprocess, shutil, tempfile, sys, re
 root=pathlib.Path(__file__).resolve().parents[1]
 flutter=shutil.which('flutter')
 if not flutter: sys.exit('Flutter SDK not found. Install Flutter and put flutter on PATH.')
@@ -18,10 +18,22 @@ if 'android.permission.POST_NOTIFICATIONS' not in s: s=s.replace('<application',
 # Camera is delegated to the installed camera app via image_picker (no direct camera permission).
 if 'android:allowBackup' not in s:s=s.replace('<application','<application android:allowBackup="false"',1)
 manifest.write_text(s)
-# Android 23 is required by the Firebase SDK family used here.
+# Android 23 and Java API desugaring required by Appwrite dependencies.
 for gradle in [root/'android/app/build.gradle.kts',root/'android/app/build.gradle']:
     if gradle.exists():
         s=gradle.read_text().replace('minSdk = flutter.minSdkVersion','minSdk = 23').replace('minSdkVersion flutter.minSdkVersion','minSdkVersion 23')
+        # Flutter generates Kotlin DSL today; retain support for older Groovy scaffolds.
+        kotlin = gradle.suffix == '.kts'
+        if 'coreLibraryDesugaringEnabled' not in s and 'isCoreLibraryDesugaringEnabled' not in s:
+            setting = 'isCoreLibraryDesugaringEnabled = true' if kotlin else 'coreLibraryDesugaringEnabled true'
+            s, count = re.subn(r'compileOptions\s*\{', lambda m: m.group(0) + '\n        ' + setting, s, count=1)
+            if count != 1: sys.exit('Could not locate Android compileOptions block.')
+        if 'com.android.tools:desugar_jdk_libs:' not in s:
+            dep = 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' if kotlin else "coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'"
+            if re.search(r'^dependencies\s*\{', s, re.M):
+                s = re.sub(r'^dependencies\s*\{', lambda m: m.group(0) + '\n    ' + dep, s, count=1, flags=re.M)
+            else:
+                s += '\n\ndependencies {\n    ' + dep + '\n}\n'
         gradle.write_text(s)
 # Generate a vector launcher icon, replacing the Flutter stock icon.
 res=root/'android/app/src/main/res';drawable=res/'drawable';drawable.mkdir(exist_ok=True)
