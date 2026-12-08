@@ -245,7 +245,7 @@ jobs:
           if ((Get-Item (Join-Path $dir 'Ripple-arm64-v8a.apk')).Length -gt 30000000) { Write-Warning 'ARM64 exceeds 30 MB target.' }
           "RIPPLE_RELEASE_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Publish requested private beta APK release
-        if: github.ref == 'refs/heads/feature/appwrite-cloud' && github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-apk]')
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-apk]')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -263,7 +263,7 @@ jobs:
             name = "Ripple 1.3.0 Appwrite beta - build $env:GITHUB_RUN_NUMBER"
             draft = $true
             prerelease = $true
-            body = "Private closed beta. Optimized release-mode APKs signed with the existing debug key. Choose ARM64 for modern phones, universal if unsure. Cloud integration not fully verified; use non-sensitive test photos."
+            body = "Private closed beta. Optimized release-mode APKs signed with the existing debug key. Choose ARM64 for modern phones, universal if unsure. NudeNet 320n included for private developer/authorized beta testing only; upstream v3 license notice is bundled and source is available in this repository. Do not redistribute publicly until model licensing is clarified. Cloud recovery not fully verified; use non-sensitive test photos."
           } | ConvertTo-Json -Compress
           $release = Invoke-RestMethod -Method Post -Uri "$base/releases" -Headers $headers -ContentType 'application/json' -Body $payload
           $upload = $release.upload_url.Split('{')[0]
