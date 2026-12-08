@@ -15,6 +15,8 @@ jobs:
     # Only run trusted push/manual jobs after the repository is private.
     # Use the repository's registered Windows x64 runner (HPVELIKI).
     if: github.repository == 'tdavor/Ripple' && github.event.repository.private == true && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: write
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 90
     defaults:
@@ -225,6 +227,42 @@ jobs:
           New-Item -ItemType Directory -Force $dir | Out-Null
           Copy-Item 'build/app/outputs/flutter-apk/app-debug.apk' (Join-Path $dir 'Ripple-appwrite-debug.apk') -Force
           if (!$env:APPWRITE_PROJECT_ID) { "Compile-only APK: Appwrite project ID missing." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append }
+      - name: Publish requested private beta APK release
+        if: github.ref == 'refs/heads/feature/appwrite-cloud' && github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-apk]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+          $apk = (Resolve-Path 'build/app/outputs/flutter-apk/app-debug.apk').Path
+          $size = (Get-Item -LiteralPath $apk).Length
+          if ($size -le 0) { throw 'APK is empty.' }
+          $hash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+          $tag = "v1.2.0-appwrite-beta.$env:GITHUB_RUN_NUMBER"
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+          $base = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY"
+          $payload = @{
+            tag_name = $tag
+            target_commitish = $env:GITHUB_SHA
+            name = "Ripple 1.2.0 Appwrite beta - build $env:GITHUB_RUN_NUMBER"
+            draft = $true
+            prerelease = $true
+            body = "Private closed beta. Debug APK configured for the Ripple Appwrite project. No Firebase server needed. Cloud integration and deletion/maintenance are not fully verified. Use non-sensitive test photos only. SHA-256: $hash"
+          } | ConvertTo-Json -Compress
+          $release = Invoke-RestMethod -Method Post -Uri "$base/releases" -Headers $headers -ContentType 'application/json' -Body $payload
+          $upload = $release.upload_url -replace '\{.*\}
+        continue-on-error: true
+        with:
+          name: Ripple-appwrite-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+,''
+          $asset = Invoke-RestMethod -Method Post -Uri ($upload + '?name=Ripple-appwrite-debug.apk') -Headers $headers -ContentType 'application/vnd.android.package-archive' -InFile $apk
+          if ($asset.state -ne 'uploaded' -or [long]$asset.size -ne $size) { throw 'Release asset verification failed; release remains draft.' }
+          $published = Invoke-RestMethod -Method Patch -Uri "$base/releases/$($release.id)" -Headers $headers -ContentType 'application/json' -Body '{"draft":false,"prerelease":true}'
+          "APK release: $($published.html_url)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          "Download: $($asset.browser_download_url)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
