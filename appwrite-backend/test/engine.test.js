@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {initialState,run} from '../src/engine.js';
+const a={id:'a'},b={id:'b'},mod={id:'m',moderator:true};
+test('manual review, access control, real recipient and journey counters',()=>{
+ const s=initialState(),now=Date.now();
+ for(const [actor,country] of [[a,'SE'],[b,'HR'],[mod,'DE']])run(s,actor,'initializeUser',{country,accepted:true},now);
+ const {id}=run(s,a,'reserveUpload',{requestId:'a'.repeat(32)},now);
+ run(s,a,'finishUpload',{driftId:id,success:true},now);
+ assert.equal(run(s,b,'openIncoming',{},now).drift,null);
+ assert.throws(()=>run(s,b,'imageBytes',{driftId:id},now));
+ assert.throws(()=>run(s,b,'reviewUpload',{driftId:id,approve:true},now));
+ run(s,mod,'reviewUpload',{driftId:id,approve:true},now);
+ assert.equal(run(s,a,'openIncoming',{},now).drift,null);
+ assert.equal(run(s,b,'openIncoming',{},now).drift.id,id);
+ assert.equal(run(s,b,'imageBytes',{driftId:id},now).fileId,id);
+ run(s,b,'interact',{driftId:id,action:'forwarded'},now);
+ assert.equal(run(s,a,'myDrifts',{},now).drifts[0].forwards,1);
+ assert.equal(run(s,b,'openIncoming',{},now).drift,null);
+ assert.equal(run(s,a,'rippleTimeline',{driftId:id},now).events.length,3);
+});

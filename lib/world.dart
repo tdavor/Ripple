@@ -33,8 +33,16 @@ class MapPainter extends CustomPainter {
     for(final poly in world.polygons){if(poly.isEmpty)continue;final start=project(poly.first);final path=Path()..moveTo(start.dx,start.dy);for(final p in poly.skip(1)){final v=project(p);path.lineTo(v.dx,v.dy);}path.close();canvas.drawPath(path,land);canvas.drawPath(path,border);}
     final points=chain.map(world.point).whereType<Offset>().toList();
     final stroke=Paint()..color=red..style=PaintingStyle.stroke..strokeWidth=1.8;
-    for(int i=1;i<points.length;i++){final a=project(points[i-1]);final raw=points[i];final prev=points[i-1];double dx=raw.dx-prev.dx;if(dx>180)dx-=360;if(dx< -180)dx+=360;final b=project(Offset(prev.dx+dx,raw.dy));final mid=Offset((a.dx+b.dx)/2,math.min(a.dy,b.dy)-math.min(30,(a-b).distance*.16));final path=Path()..moveTo(a.dx,a.dy)..quadraticBezierTo(mid.dx,mid.dy,b.dx,b.dy);canvas.drawPath(path,stroke);if((b.dx<0||b.dx>s.width)){canvas.save();canvas.translate(b.dx<0?360*scale:-360*scale,0);canvas.drawPath(path,stroke);canvas.restore();}}
-    for(final p in points){final v=project(p);canvas.drawCircle(v,5,Paint()..color=red.withAlpha(55));canvas.drawCircle(v,2.8,Paint()..color=red);}
+    final phase=progress.clamp(0.0,1.0).toDouble()*math.max(0,points.length-1);
+    for(int i=1;i<points.length;i++){
+      final fraction=(phase-(i-1)).clamp(0.0,1.0).toDouble();if(fraction<=0)break;
+      final a=project(points[i-1]);final raw=points[i];final prev=points[i-1];double dx=raw.dx-prev.dx;if(dx>180)dx-=360;if(dx< -180)dx+=360;final b=project(Offset(prev.dx+dx,raw.dy));
+      final mid=Offset((a.dx+b.dx)/2,math.min(a.dy,b.dy)-math.min(30,(a-b).distance*.16));
+      final path=Path()..moveTo(a.dx,a.dy)..quadraticBezierTo(mid.dx,mid.dy,b.dx,b.dy);
+      final visible=Path();for(final metric in path.computeMetrics()){visible.addPath(metric.extractPath(0,metric.length*fraction),Offset.zero);}
+      canvas.drawPath(visible,stroke);if((b.dx<0||b.dx>s.width)){canvas.save();canvas.translate(b.dx<0?360*scale:-360*scale,0);canvas.drawPath(visible,stroke);canvas.restore();}
+    }
+    for(var i=0;i<points.length;i++){if(i>phase+.00001)break;final v=project(points[i]);canvas.drawCircle(v,5,Paint()..color=red.withAlpha(55));canvas.drawCircle(v,i==0?4:2.8,Paint()..color=i==0?Colors.white:red);}
     if(flight){final a=points.isEmpty?center:project(points.first);final b=Offset(s.width*.88,s.height*.22);final t=progress.clamp(0,1).toDouble();final pos=Offset.lerp(a,b,t)!+Offset(0,-math.sin(t*math.pi)*s.height*.25);canvas.drawLine(a,pos,Paint()..color=red.withAlpha(100)..strokeWidth=1);canvas.save();canvas.translate(pos.dx,pos.dy);canvas.rotate(-.25);canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-13,-10,26,20),const Radius.circular(3)),Paint()..color=Colors.white);canvas.drawRect(const Rect.fromLTWH(-10,-7,20,13),Paint()..color=red);canvas.restore();}
   }
   @override bool shouldRepaint(covariant MapPainter old)=>old.progress!=progress||old.chain!=chain||old.flight!=flight;

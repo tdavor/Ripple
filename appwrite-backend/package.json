@@ -1,0 +1,13 @@
+{
+  "name": "ripple-appwrite",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "check": "node --check src/index.js && node --check src/engine.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "sharp": "^0.34.0"
+  }
+}
