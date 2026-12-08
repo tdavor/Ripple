@@ -3,7 +3,7 @@ import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 const endpoint='https://fra.cloud.appwrite.io/v1',project='6b185d1c003b46f1fb17';
 const key=process.env.RIPPLE_SETUP_KEY;
 if(!key){console.error('Run scripts\\Setup-Appwrite.ps1 to enter a temporary project API key privately.');process.exit(1);}
@@ -11,12 +11,42 @@ const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const db='/tablesdb/ripple',table=db+'/tables/beta_state',row=table+'/rows/state',bucket='/storage/buckets/ripple_photos',fn='/functions/ripple-api';
 const scopes=['rows.read','rows.write','files.read','files.write','sessions.write'];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+// On Windows use curl's native TLS stack. Pass the API key only via stdin,
+// not process arguments, files, logs or shell history. Never disable TLS verification.
+const useCurl=process.platform==='win32';
+const quote=s=>'"'+String(s).replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\r/g,'\\r').replace(/\n/g,'\\n')+'"';
 async function api(path,method='GET',data){
- const headers={'X-Appwrite-Project':project,'X-Appwrite-Key':key,'Accept':'application/json'};
- if(data&&!(data instanceof FormData)){headers['Content-Type']='application/json';data=JSON.stringify(data);}
- const r=await fetch(endpoint+path,{method,headers,body:data,redirect:'error',signal:AbortSignal.timeout(60000)});
- const raw=await r.text();let result={};try{result=JSON.parse(raw);}catch{}
- if(!r.ok){const e=new Error(method+' '+path+' HTTP '+r.status+': '+String(result.message||'Request failed').split(key).join('[redacted]').slice(0,400));e.status=r.status;throw e;}return result;
+ let raw,status;
+ if(useCurl){
+  const cfg=['url = '+quote(endpoint+path),'request = '+quote(method),'header = '+quote('X-Appwrite-Project: '+project),'header = '+quote('X-Appwrite-Key: '+key),'header = '+quote('Accept: application/json')];
+  let dir;
+  try{
+   if(data instanceof FormData){
+    dir=mkdtempSync(join(tmpdir(),'ripple-curl-'));
+    for(const [name,value] of data.entries()){
+     if(typeof value==='string')cfg.push('form-string = '+quote(name+'='+value));
+     else {
+      const file=join(dir,'upload.tar.gz');const {writeFileSync}=await import('node:fs');writeFileSync(file,Buffer.from(await value.arrayBuffer()));
+      cfg.push('form = '+quote(name+'=@'+file.replace(/\\/g,'/')+';filename=ripple-api.tar.gz;type=application/gzip'));
+     }
+    }
+   }else if(data){
+    cfg.push('header = '+quote('Content-Type: application/json'));
+    cfg.push('data-raw = '+quote(JSON.stringify(data)));
+   }
+   const r=spawnSync('curl.exe',['-q','--config','-','--silent','--show-error','--connect-timeout','20','--max-time','90','--write-out','\n%{http_code}'],{input:cfg.join('\n')+'\n',encoding:'utf8',windowsHide:true,maxBuffer:8*1024*1024});
+   if(r.error||r.status!==0)throw Error(method+' '+path+' network failure: '+(r.error?.message||('curl exit '+r.status+' '+(r.stderr||'').trim())).split(key).join('[redacted]').slice(0,600));
+   const i=r.stdout.lastIndexOf('\n');raw=r.stdout.slice(0,i);status=Number(r.stdout.slice(i+1));
+  }finally{if(dir)rmSync(dir,{recursive:true,force:true});}
+ }else{
+  const headers={'X-Appwrite-Project':project,'X-Appwrite-Key':key,'Accept':'application/json'};
+  if(data&&!(data instanceof FormData)){headers['Content-Type']='application/json';data=JSON.stringify(data);}
+  let r;try{r=await fetch(endpoint+path,{method,headers,body:data,redirect:'error',signal:AbortSignal.timeout(60000)});}
+  catch(e){throw Error(method+' '+path+' network failure: '+(e.cause?.code||e.name)+' '+(e.cause?.message||e.message));}
+  raw=await r.text();status=r.status;
+ }
+ let result={};try{result=JSON.parse(raw);}catch{}
+ if(status<200||status>=300){const e=new Error(method+' '+path+' HTTP '+status+': '+String(result.message||'Request failed').split(key).join('[redacted]').slice(0,400));e.status=status;throw e;}return result;
 }
 async function ensure(get,create,body,validate=()=>true){
  let v;try{v=await api(get);}catch(e){if(e.status!==404)throw e;v=await api(create,'POST',body);}
@@ -30,8 +60,8 @@ async function column(type,keyName,extra={}){
  throw Error('Column not ready: '+keyName+'. Run again after it becomes available.');
 }
 try{
- console.log('Ripple Appwrite setup: Frankfurt / '+project+'. No billing changes.');
- await ensure(db,'/tablesdb',{databaseId:'ripple',name:'Ripple',enabled:true,specification:'serverless'});
+ console.log('Ripple Appwrite setup: Frankfurt / '+project+'. No billing changes. Transport: '+(useCurl?'Windows curl (TLS verified)':'Node fetch'));
+ await ensure(db,'/tablesdb',{databaseId:'ripple',name:'Ripple',enabled:true});
  await ensure(table,db+'/tables',{tableId:'beta_state',name:'Ripple beta state',permissions:[],rowSecurity:false,enabled:true},v=>Array.isArray(v.$permissions)&&v.$permissions.length===0&&v.rowSecurity===false);
  await column('mediumtext','payload');
  await column('integer','revision');
