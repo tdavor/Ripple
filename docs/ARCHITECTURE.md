@@ -31,3 +31,14 @@ Onboarding → country/consent → Home → Send(camera → preview → emoji �
 Automatic hiding at three and strict sequential delivery otherwise make five independent reports unreachable. Authorized human reviewers may therefore independently report hidden content, once per account, and a different moderator must confirm each report. Hidden content is never redistributed merely to gather additional reports. This explicit MVP design choice preserves both thresholds and requires real independent review, not fabricated reports.
 
 Branding note: Ripple uses the existing internal Firestore collection names and callable API identifiers to avoid unnecessary backend schema changes. The Android application ID is `se.kutija.ripple`.
+
+
+## Journey Edition data additions
+
+`Drifts`: `visitedCountries` (recipient-only unique country codes), `lastCountry`, numeric `lastActivityAt`, `activatedAt`, `stranded`, `activeAccumulatedMs`, `activeRunSince`, `nextAgeAt`, `quest` (server UTC quest), `achievements[{id,unlockedAt}]`, `discoveryKeys[]`. Existing `countries` still includes the origin. No public user data is created.
+
+`Users`: `reachedCountries[]`, optional `discoveryPushToken`. `Users/{uid}/Discoveries/{noticeId}`: `driftId`, `notices[]`, `createdAt`, `read`. Server-only storage; user-specific callable authorization required. Deterministic discovery document IDs are tied to the committed event; FCM triggers may retry and delivery is best-effort.
+
+`DriftEvents`: added `rescued` action. A successful rescue transaction creates both a view and rescue event and resumes the lease. Skip is session-local and has no event, reward or view. Timeline only returns country, timestamp, action and optional reaction emoji (no user ID, report or blocking data). All original Firestore/Storage deny-by-default rules remain intact.
+
+New callable endpoints: dailyChallenge, rippleTimeline, journeyStats, findRescue, rescueRipple, discoveries, readDiscoveries, discoveryPush. Indexes support timeline, active-age and stranded queries. The scheduled migration uses a persisted cursor in `Internal/journeyV11`; fresh writes initialize the new fields immediately. Collection, passport and analytics are owner-only. Age uses cumulative circulation time and pauses when stranded or hidden. Rescue candidates are bounded to 150 for MVP; no availability promise is made. At higher scale use sharded eligibility queues and incremental statistics projections. No client-side award decisions or user reward score.

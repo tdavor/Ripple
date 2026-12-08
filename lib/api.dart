@@ -5,6 +5,8 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 
 Map<String, dynamic> object(dynamic value) => Map<String, dynamic>.from(value as Map);
 List<Map<String, dynamic>> objects(dynamic value) => (value as List).map(object).toList();
@@ -17,7 +19,7 @@ class RippleApi {
   final functions = FirebaseFunctions.instanceFor(region: 'europe-west1');
   Future<Map<String,dynamic>> call(String name, [Map<String,dynamic> args = const {}]) async => object((await functions.httpsCallable(name,options: HttpsCallableOptions(timeout: const Duration(seconds: 130))).call(args)).data);
   Future<Uint8List> image(String id) async => base64Decode((await call('imageBytes',{'driftId':id}))['image'] as String);
-  Future<Map<String,dynamic>> send(Uint8List bytes,String emoji,String key) => call('sendDrift',{'image':base64Encode(bytes),'emoji':emoji,'requestId':key});
+  Future<Map<String,dynamic>> send(Uint8List bytes,String emoji,String key,{String? questId}) => call('sendDrift',{'image':base64Encode(bytes),'emoji':emoji,'requestId':key,if(questId!=null)'questId':questId});
   Future<void> log(String event) async {try {await FirebaseAnalytics.instance.logEvent(name:event);} catch (_) {}}
 }
 class Session extends ChangeNotifier {
@@ -33,5 +35,5 @@ class Session extends ChangeNotifier {
     } catch(e){error=errorText(e);} finally {loading=false;notifyListeners();}
   }
   Future<void> register(String code) async {await api.call('initializeUser',{'country':code,'accepted':true});registered=true;country=code;notifyListeners();}
-  Future<void> delete() async {await api.call('deleteAccount');await FirebaseAuth.instance.signOut();registered=false;country=null;moderator=false;notifyListeners();}
+  Future<void> delete() async {await api.call('deleteAccount');try{final prefs=await SharedPreferences.getInstance();await prefs.remove('ripple_push');await FirebaseMessaging.instance.deleteToken();}catch(_){}await FirebaseAuth.instance.signOut();registered=false;country=null;moderator=false;notifyListeners();}
 }

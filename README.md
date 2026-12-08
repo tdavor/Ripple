@@ -1,5 +1,5 @@
 # Ripple
-**Send a moment. Watch the ripple.** Android-first Flutter / Firebase source project, v1.0.0.
+**Send a moment. Watch the ripple.** Android-first Flutter / Firebase source project, v1.1.0.
 
 Ripple has no followers, profiles, comments, DMs, usernames, popularity rankings, or influencer mechanics. The app uses anonymous Firebase Auth; a separate random UUID is generated server-side. Photos travel one recipient at a time through a random available pool. A recipient must react, forward, report, or block before another photo is assigned. Both reactions and forwards release the photo back to circulation; only an explicit forward increases the forward counter. The next eligible user receives it when opening Incoming (not a push notification). A 24-hour lease prevents an inactive recipient holding a photo forever. A creator never receives their own photo, and the same anonymous account does not see a photo twice.
 
@@ -65,6 +65,21 @@ All Firestore and Storage client access is denied. Callable functions authorize 
 - Configure Firebase, App Check, AWS secrets, billing/budget alerts, logging/monitoring, database/storage retention, backups and production signing; pin resolved dependency lockfiles after successful installation.
 - Confirm real-device tests with at least three independent anonymous accounts; verify all moderation states, 3/5 reports, blocked sender, concurrent claim, lease expiry and account deletion.
 - Publish actual terms/privacy policy and account deletion web request route; add URLs in Play Console, determine data retention and cross-border transfer obligations, conduct Google Play UGC/child safety and data safety review, and staff human moderation. Age self-declaration is not robust age verification. No guarantee of store approval.
-- MVP random candidate pool uses bounded random-key scanning; it is not globally uniform and may return empty in a sparse or heavily blocked pool. For high scale, replace it with sharded eligibility queues, distributed counters, and batched deletion/maintenance jobs with retries and monitoring. No push notifications included.
+- MVP random candidate pool uses bounded random-key scanning; it is not globally uniform and may return empty in a sparse or heavily blocked pool. For high scale, replace it with sharded eligibility queues, distributed counters, and batched deletion/maintenance jobs with retries and monitoring. Optional Firebase Cloud Messaging notifications are now available for discovery events.
 
 See `docs/ARCHITECTURE.md` for schema and transaction semantics. World map geometry: Natural Earth public domain; country names ISO 3166 (pycountry), approximate coordinates from countryinfo. No map SDK or key needed.
+
+
+## Journey Edition — 1.1.0
+
+- Each owner's Ripple Passport includes origin, visited countries, counts, creation and activity dates, country stamps, chronological story, and replayable map.
+- Nine per-Ripple achievements (including the quest badge); no user rankings, public profiles, points, coins or popularity rewards. The original private trust score remains exclusively an internal safety/moderation signal.
+- Country collection: a stamp is earned when a recipient actually receives an owned Ripple. Passport country counts include the origin; Border Crossing requires a foreign recipient. Quest badge requires three distinct recipient countries.
+- UTC daily quest rotates through seven prompts. Participation is self-attested; moderation remains mandatory, with no bypass for quest or rescue photos.
+- A Ripple becomes stranded after seven days without a view, reaction or forward. Rescue claims use normal recipient safety/lease checks and count one successful resume, not a skip. The active-time badges count cumulative time in circulation, excluding time stranded; 14-day discovery and 30-day badge require an active Ripple.
+- Discovery notifications are private, deduplicated and stored in the user's inbox. Android push notifications are optional and permission-gated, with a generic lock-screen message. No recipient identity or exact location is exposed.
+- Personal analytics are private and use paginated owned-Ripple records and server event counts.
+
+Deploy the updated Firestore indexes and functions before installing the updated Android app. The scheduled `journeyMaintenance` job marks stranded Ripples, updates time-based milestones and incrementally migrates v1.0 records (50 per invocation). Wait for index creation and migration to finish before validating legacy records. Existing historical achievements are backfilled without a notification flood. Configure Firebase Cloud Messaging for the same Firebase project; notification delivery requires Play Services and the user's consent. Schedule and Firestore triggers require a billing-enabled Firebase project.
+
+Test plan: use a staging project, independent anonymous test accounts, a variety of countries, and server-side seeded timestamps in the emulator or staging database. Verify same-country/foreign-country awards, deduplication, 25 forwards, 100 reactions, 1000 views, 7-day rescue, 14/30 active-day thresholds, skipped and concurrent claims, moderation, blocking, expired quest, notification permission and account deletion. Maps and ocean crossings are approximate country-level interpretations rather than observed physical routes.
