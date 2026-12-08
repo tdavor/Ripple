@@ -19,16 +19,19 @@ Future<void> main() async {
   final world=await World.load();
   if(localDevelopment){
     final prefs=await SharedPreferences.getInstance();
-    runApp(MaterialApp(theme:rippleTheme(),debugShowCheckedModeBanner:false,home:LocalConnection(initialHost:prefs.getString('ripple_local_host')??localHost,connect:(host)async{await prefs.setString('ripple_local_host',host);await startRipple(world,host);} )));
-  }else{await startRipple(world,'');}
+    runApp(MaterialApp(theme:rippleTheme(),debugShowCheckedModeBanner:false,home:LocalConnection(initialHost:prefs.getString('ripple_local_host')??localHost,connect:(host,code)async{await prefs.setString('ripple_local_host',host);await startRipple(world,host,code);} )));
+  }else{await startRipple(world,'','');}
 }
-Future<void> startRipple(World world,String host) async {
+Future<void> startRipple(World world,String host,String code) async {
   try {
     if(localDevelopment){
       if(!kDebugMode) throw StateError('Local development requires a debug APK.');
+      remoteEndpoint=remoteAddress(host);remoteTesterCode=remoteEndpoint==null?null:code;
+      if(!remoteTesting){
       await Firebase.initializeApp(options:const FirebaseOptions(apiKey:'AIzaSy000000000000000000000000000000000',appId:'1:123456789012:android:0123456789abcdef',messagingSenderId:'123456789012',projectId:'demo-ripple',storageBucket:'demo-ripple.appspot.com'));
       await FirebaseAuth.instance.useAuthEmulator(host,9099,automaticHostMapping:false);
       FirebaseFunctions.instanceFor(region:'europe-west1').useFunctionsEmulator(host,5001,automaticHostMapping:false);
+      }
     }else{
       await Firebase.initializeApp();
       await FirebaseAppCheck.instance.activate(androidProvider:kDebugMode?AndroidProvider.debug:AndroidProvider.playIntegrity);
@@ -52,20 +55,23 @@ class _RippleAppState extends State<RippleApp>{
 
 class LocalConnection extends StatefulWidget {
   final String initialHost;
-  final Future<void> Function(String) connect;
+  final Future<void> Function(String,String) connect;
   const LocalConnection({super.key,required this.initialHost,required this.connect});
   @override State<LocalConnection> createState()=>_LocalConnectionState();
 }
 class _LocalConnectionState extends State<LocalConnection>{
   late final TextEditingController host=TextEditingController(text:widget.initialHost);
+  final code=TextEditingController();
+  bool get isRemote=>remoteAddress(host.text.trim())!=null;
   bool busy=false;
   String? error;
-  @override void dispose(){host.dispose();super.dispose();}
+  @override void dispose(){host.dispose();code.dispose();super.dispose();}
   Future<void> submit()async{
     final value=host.text.trim();
-    if(!isPrivateHost(value)){setState(()=>error='Enter your PC’s private IPv4 address.');return;}
+    if(!isPrivateHost(value)&&remoteAddress(value)==null){setState(()=>error='Enter a private IPv4 address or HTTPS tester URL.');return;}
+    if(isRemote&&!validTesterCode(code.text.trim())){setState(()=>error='Enter your private 64-character tester code.');return;}
     setState((){busy=true;error=null;});
-    try{await widget.connect(value);}catch(e){if(mounted)setState(()=>error='Could not initialize the local backend.');}finally{if(mounted)setState(()=>busy=false);}
+    try{await widget.connect(value,code.text.trim());}catch(e){if(mounted)setState(()=>error='Could not initialize the local backend.');}finally{if(mounted)setState(()=>busy=false);}
   }
   @override Widget build(BuildContext context)=>Scaffold(body:SafeArea(child:ListView(padding:const EdgeInsets.all(28),children:[
     const SizedBox(height:48),
@@ -73,9 +79,10 @@ class _LocalConnectionState extends State<LocalConnection>{
     const SizedBox(height:24),
     Text('Ripple LOCAL',style:Theme.of(context).textTheme.headlineMedium),
     const SizedBox(height:12),
-    const Text('Connect to your PC on the same trusted Wi-Fi network. No production Firebase services are used.'),
+    const Text('Connect over trusted Wi-Fi, or enter the private HTTPS testing address and invitation code. No production Firebase services are used.'),
     const SizedBox(height:24),
-    TextField(controller:host,enabled:!busy,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:'PC IPv4 address',hintText:'192.168.1.100',errorText:error,border:const OutlineInputBorder()),onSubmitted:(_){if(!busy)submit();}),
+    TextField(controller:host,enabled:!busy,keyboardType:TextInputType.url,autocorrect:false,onChanged:(_)=>setState(()=>error=null),decoration:InputDecoration(labelText:'PC IPv4 or HTTPS address',hintText:'192.168.1.100 or https://…',errorText:error,border:const OutlineInputBorder()),onSubmitted:(_){if(!busy)submit();}),
+    if(isRemote)...[const SizedBox(height:16),TextField(controller:code,enabled:!busy,obscureText:true,autocorrect:false,enableSuggestions:false,decoration:const InputDecoration(labelText:'Private tester code',border:OutlineInputBorder())),const SizedBox(height:8),const Text('Use your own code. It is not stored on this phone; keep it private.')],
     const SizedBox(height:20),
     FilledButton(onPressed:busy?null:submit,child:Text(busy?'Connecting…':'Connect')),
     const SizedBox(height:12),

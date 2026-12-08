@@ -1,3 +1,14 @@
+## Remote private testing (Cloudflare Quick Tunnel)
+
+Keep the local Firebase server running. In a separate PowerShell from the repository root, create one unique invitation per trusted adult tester:
+```powershell
+node functions/src/remote-gateway.js create "Tester 1"
+node functions/src/remote-gateway.js list
+```
+Run `scripts\start-remote.bat`. Verify the gateway is listening on 127.0.0.1:8787 before pressing a key to launch cloudflared. Send the generated HTTPS trycloudflare.com address and the individual invitation code privately to each tester. The new APK accepts both private IPv4 (existing LAN mode) and the HTTPS address. Enter the code each time the app is opened; the code identifies the same server-side account, even after the tunnel address changes. Never share codes between testers. Codes expire in 14 days. To revoke access, run `node functions/src/remote-gateway.js revoke INVITATION_ID` (use the ID from list, not the code). Revoking prevents subsequent requests, not an already-running request. Deleting the account revokes its code.
+
+The gateway binds only to loopback, allows a fixed set of user functions, enforces individual invite authentication, body size, concurrency and rate limits, and keeps emulator tokens server-side. It never proxies Auth, Firestore, Storage, UI, scheduler or moderator endpoints. Existing LAN Auth and Functions remain reachable on a trusted private network only; **never forward them on the router**. For remote testers, use non-sensitive sample photos only; the tunnel provider handles HTTPS traffic. This is not a production security boundary or production hosting. Stop the tunnel and gateway after tests; use your existing local phone/account for manual moderation. Gateway invite/account files are stored under the Windows user's LOCALAPPDATA\\RippleRemote, outside Git. Keep these private, back them up only if needed, and keep emulator exports consistent. A Quick Tunnel URL changes on restart and has no uptime guarantee. Test the actual tunnel before inviting friends.
+
 # LOCAL DEVELOPMENT (default, no billing)
 
 Do not deploy to a real Firebase project during development. Use only `demo-ripple`. The current CI APK is a debug build with explicit demo Firebase options, no google-services.json, no AWS calls, no analytics or cloud messaging. Photos remain pending until a local moderator approves them. The real production flow below is retained for later; opt into it explicitly with `--dart-define=RIPPLE_LOCAL=false` and configure native Firebase resources.

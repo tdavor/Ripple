@@ -1,5 +1,6 @@
 import 'development.dart';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -15,10 +16,30 @@ const reactions = ['❤️', '🔥', '😮', '😂'];
 const overlays = ['❤️','🔥','😮','😂','🌍','✨','🌅','🌿','☕','🐾','🌊','❄️','🎈','✈️','😊'];
 const reportReasons = ['Sexual Content','Violence','Spam','Harassment','Other'];
 String requestId() => List.generate(32, (_) => Random.secure().nextInt(16).toRadixString(16)).join();
-String errorText(Object e) => e is FirebaseFunctionsException ? (e.message ?? 'Something went wrong.') : 'Could not complete the request. Check your connection and try again.';
+String errorText(Object e) => e is RemoteFailure ? e.message : e is FirebaseFunctionsException ? (e.message ?? 'Something went wrong.') : 'Could not complete the request. Check your connection and try again.';
+class RemoteFailure implements Exception {
+  final String message;
+  const RemoteFailure(this.message);
+}
 class RippleApi {
-  final functions = FirebaseFunctions.instanceFor(region: 'europe-west1');
-  Future<Map<String,dynamic>> call(String name, [Map<String,dynamic> args = const {}]) async => object((await functions.httpsCallable(name,options: HttpsCallableOptions(timeout: const Duration(seconds: 130))).call(args)).data);
+  FirebaseFunctions get functions => FirebaseFunctions.instanceFor(region: 'europe-west1');
+  Future<Map<String,dynamic>> call(String name, [Map<String,dynamic> args = const {}]) async {
+    if(!remoteTesting)return object((await functions.httpsCallable(name,options: HttpsCallableOptions(timeout: const Duration(seconds: 130))).call(args)).data);
+    final client=HttpClient()..connectionTimeout=const Duration(seconds:15);
+    try{
+      final request=await client.postUrl(remoteEndpoint!.resolve('/v1/call/$name'));
+      request.followRedirects=false;
+      request.headers.contentType=ContentType.json;
+      request.headers.set(HttpHeaders.authorizationHeader,'Bearer ${remoteTesterCode!}');
+      request.write(jsonEncode(args));
+      final response=await request.close().timeout(const Duration(seconds:110));
+      final text=await utf8.decoder.bind(response).join().timeout(const Duration(seconds:30));
+      final body=object(jsonDecode(text));
+      if(response.statusCode!=200)throw RemoteFailure(body['error'] is String?body['error'] as String:'Remote test request failed.');
+      return object(body['result']);
+    }on RemoteFailure{rethrow;}catch(_){throw const RemoteFailure('Remote server unavailable. Check the HTTPS address and whether the PC is running.');}
+    finally{client.close(force:true);}
+  }
   Future<Uint8List> image(String id) async => base64Decode((await call('imageBytes',{'driftId':id}))['image'] as String);
   Future<Map<String,dynamic>> send(Uint8List bytes,String emoji,String key,{String? questId}) => call('sendDrift',{'image':base64Encode(bytes),'emoji':emoji,'requestId':key,if(questId!=null)'questId':questId});
   Future<void> log(String event) async {if(localDevelopment)return;try {await FirebaseAnalytics.instance.logEvent(name:event);} catch (_) {}}
@@ -30,11 +51,11 @@ class Session extends ChangeNotifier {
   Future<void> start() async {
     loading=true;error=null;notifyListeners();
     try {
-      if(FirebaseAuth.instance.currentUser==null) await FirebaseAuth.instance.signInAnonymously();
+      if(!remoteTesting&&FirebaseAuth.instance.currentUser==null) await FirebaseAuth.instance.signInAnonymously();
       final result=await api.call('session');registered=result['registered']==true;country=result['country'] as String?;
-      moderator=(await FirebaseAuth.instance.currentUser!.getIdTokenResult(true)).claims?['moderator']==true;
+      moderator=!remoteTesting&&(await FirebaseAuth.instance.currentUser!.getIdTokenResult(true)).claims?['moderator']==true;
     } catch(e){error=errorText(e);} finally {loading=false;notifyListeners();}
   }
   Future<void> register(String code) async {await api.call('initializeUser',{'country':code,'accepted':true});registered=true;country=code;notifyListeners();}
-  Future<void> delete() async {await api.call('deleteAccount');if(!localDevelopment)try{final prefs=await SharedPreferences.getInstance();await prefs.remove('ripple_push');await FirebaseMessaging.instance.setAutoInitEnabled(false);await FirebaseMessaging.instance.deleteToken();}catch(_){}await FirebaseAuth.instance.signOut();registered=false;country=null;moderator=false;notifyListeners();}
+  Future<void> delete() async {await api.call('deleteAccount');if(!localDevelopment)try{final prefs=await SharedPreferences.getInstance();await prefs.remove('ripple_push');await FirebaseMessaging.instance.setAutoInitEnabled(false);await FirebaseMessaging.instance.deleteToken();}catch(_){}if(!remoteTesting){await FirebaseAuth.instance.signOut();}else{error='Test account deleted. Close Ripple and enter a new invitation.';}registered=false;country=null;moderator=false;notifyListeners();}
 }
