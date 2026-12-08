@@ -1,32 +1,93 @@
-name: Ripple Android
-on: [push, pull_request, workflow_dispatch]
+name: Ripple Android - Local Windows
+on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ripple-local-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    # Never execute fork pull requests or untrusted PR code on the owner's PC.
+    if: github.repository == 'tdavor/Ripple' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: [self-hosted, Windows, X64, ripple]
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - run: npm install --prefix functions
-      - run: npm run check --prefix functions && npm test --prefix functions
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - run: python3 scripts/bootstrap_android.py
-      - run: flutter pub get
-      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - run: flutter test
-      - name: Configure Firebase (optional)
+          clean: true
+          persist-credentials: false
+      - name: Verify local Windows toolchain
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-Command git.exe, node.exe, npm.cmd, python.exe, flutter.bat -ErrorAction Stop | Select-Object Name, Source
+          $nodeMajor = [int]((node.exe -p "process.versions.node.split('.')[0]"))
+          if ($nodeMajor -ne 22) { throw 'Install Node.js 22 LTS on the runner account.' }
+          python.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter.bat --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter.bat doctor -v
+      - name: Backend dependencies and tests
+        run: |
+          npm.cmd install --prefix functions
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd run check --prefix functions
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd test --prefix functions
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Bootstrap Android and validate Flutter
+        run: |
+          python.exe scripts/bootstrap_android.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter.bat pub get
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter.bat analyze --no-fatal-infos --no-fatal-warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter.bat test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Configure Firebase and build debug APK
+        id: apk
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then echo 'No Firebase configuration; APK build skipped.'; exit 0; fi
-          echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > android/app/google-services.json
-          python3 scripts/enable_google_services.py
-          flutter build apk --debug
+          $ErrorActionPreference = 'Stop'
+          $target = Join-Path $PWD 'android\app\google-services.json'
+          $local = $env:RIPPLE_GOOGLE_SERVICES_JSON
+          if (-not $local) { $local = 'C:\RippleConfig\google-services.json' }
+          if ($env:GOOGLE_SERVICES_JSON_BASE64) {
+            [IO.File]::WriteAllBytes($target, [Convert]::FromBase64String($env:GOOGLE_SERVICES_JSON_BASE64))
+          } elseif (Test-Path -LiteralPath $local -PathType Leaf) {
+            Copy-Item -LiteralPath $local -Destination $target -Force
+          } else {
+            Write-Host 'No Firebase configuration; checks passed but APK build skipped.'
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value 'APK skipped: configure Firebase on the local runner.'
+            "built=false" >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+          try {
+            $config = Get-Content -LiteralPath $target -Raw | ConvertFrom-Json
+            $packages = @($config.client | ForEach-Object { $_.client_info.android_client_info.package_name })
+            if ($packages -notcontains 'se.kutija.ripple') { throw 'Firebase config must contain Android package se.kutija.ripple.' }
+            python.exe scripts/enable_google_services.py
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            flutter.bat build apk --debug
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            "built=true" >> $env:GITHUB_OUTPUT
+          } finally {
+            Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@v4
-        if: hashFiles('build/app/outputs/flutter-apk/app-debug.apk') != ''
+        if: steps.apk.outputs.built == 'true'
         with:
           name: Ripple-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
