@@ -13,7 +13,7 @@ class RippleFailure implements Exception{final String message;const RippleFailur
 String errorText(Object e)=>e is RippleFailure?e.message:e is AppwriteException?(e.message??'Appwrite request failed.'):'Connection unavailable. Try again.';
 class RippleApi {
  static const endpoint=String.fromEnvironment('APPWRITE_ENDPOINT',defaultValue:'https://fra.cloud.appwrite.io/v1');
- static const project=String.fromEnvironment('APPWRITE_PROJECT_ID');
+ static const project=String.fromEnvironment('APPWRITE_PROJECT_ID',defaultValue:'6b185d1c003b46f1fb17');
  static const functionId=String.fromEnvironment('APPWRITE_FUNCTION_ID',defaultValue:'ripple-api');
  static bool get configured=>project.isNotEmpty&&RegExp(r'^https://[a-z0-9-]+\.cloud\.appwrite\.io/v1$').hasMatch(endpoint);
  static final client=Client().setEndpoint(endpoint).setProject(project);
@@ -21,7 +21,7 @@ class RippleApi {
  final functions=Functions(client);
  Future<void> connect()async{try{await account.get();}on AppwriteException catch(e){if(e.code!=401)rethrow;await account.createAnonymousSession();}}
  Future<Map<String,dynamic>> call(String name,[Map<String,dynamic> args=const {}])async{
-  final r=await functions.createExecution(functionId:functionId,body:jsonEncode({'action':name,'args':args}),xasync:false);
+  final r=await functions.createExecution(functionId:functionId,body:jsonEncode({'action':name,'args':args}),headers:const {'content-type':'application/json'},xasync:false);
   if(r.responseBody.isEmpty)throw const RippleFailure('Backend unavailable.');
   final b=object(jsonDecode(r.responseBody));
   if(b['error']!=null)throw RippleFailure(b['error'].toString());

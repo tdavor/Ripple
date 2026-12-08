@@ -217,6 +217,7 @@ jobs:
           APPWRITE_ENDPOINT: ${{ vars.APPWRITE_ENDPOINT }}
         run: |
           $ErrorActionPreference = 'Stop'
+          if (!$env:APPWRITE_PROJECT_ID) { $env:APPWRITE_PROJECT_ID = '6b185d1c003b46f1fb17' }
           if (!$env:APPWRITE_ENDPOINT) { $env:APPWRITE_ENDPOINT = 'https://fra.cloud.appwrite.io/v1' }
           flutter.bat build apk --debug "--dart-define=APPWRITE_PROJECT_ID=$env:APPWRITE_PROJECT_ID" "--dart-define=APPWRITE_ENDPOINT=$env:APPWRITE_ENDPOINT"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

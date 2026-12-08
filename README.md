@@ -1,3 +1,7 @@
+## Automated setup for the Ripple Frankfurt project
+
+Project ID 6b185d1c003b46f1fb17. Public configuration is embedded in the Android build; no secret is embedded. In the console register Android package se.kutija.ripple and enable anonymous authentication. Create a temporary project API key with databases.read/write, tables.read/write, columns.read/write, rows.read/write, buckets.read/write, functions.read/write. Keep the key on your PC. From this branch run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Setup-Appwrite.ps1`. The masked prompt passes the key to the setup subprocess only; no key is written to the repo, command history, or APK. It creates private resources and uploads the Appwrite function, checks existing resource settings rather than overwriting existing state, and polls deployment status. Revoke the temporary key after setup. Run only on the owner's Free project. No billing operations. Cloud deployment and actual end-to-end testing are not yet verified.
+
 # Ripple Appwrite migration (closed beta)
 
 This branch uses Appwrite Cloud exclusively in the Android client. No Firebase SDK, server, tunnel or IP entry required. Old Firebase source and exports are preserved, not deployed.
