@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'photo_moderation.dart';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:appwrite/appwrite.dart';
@@ -28,7 +29,12 @@ class RippleApi {
   return object(b['result']);
  }
  Future<Uint8List> image(String id)async=>base64Decode((await call('imageBytes',{'driftId':id}))['image'] as String);
- Future<Map<String,dynamic>> send(Uint8List bytes,String emoji,String key,{String? questId})=>call('sendDrift',{'image':base64Encode(bytes),'emoji':emoji,'requestId':key,if(questId!=null)'questId':questId});
+ Future<Map<String,dynamic>> send(Uint8List bytes,String emoji,String key,{String? questId})async{
+  final safety=await PhotoModeration.scan(bytes);
+  if(safety==PhotoSafety.blocked)throw const RippleFailure('This photo may contain prohibited nudity. Please choose another photo.');
+  if(safety==PhotoSafety.unavailable)throw const RippleFailure('Photo safety check unavailable. Please try again.');
+  return call('sendDrift',{'image':base64Encode(bytes),'emoji':emoji,'requestId':key,if(questId!=null)'questId':questId});
+ }
  Future<void> log(String event)async{}
 }
 class Session extends ChangeNotifier {
