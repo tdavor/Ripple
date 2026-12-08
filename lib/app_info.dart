@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
-const appVersion='1.3.0';
-const appBuild=int.fromEnvironment('RIPPLE_BUILD_NUMBER',defaultValue:4);
+const appVersion='1.3.1';
+const appBuild=int.fromEnvironment('RIPPLE_BUILD_NUMBER',defaultValue:5);
 const donationUrl='https://buymeacoffee.com/wjkrddbhyx';
 const repositoryUrl='https://github.com/tdavor/Ripple';
 
@@ -16,7 +16,7 @@ Future<void> openExternal(BuildContext context,String url) async {
 
 bool newerRelease(List<dynamic> v){
   if(v.length!=4||v.any((x)=>x is! int||x<0))return false;
-  final local=[1,3,0,appBuild];
+  final local=[1,3,1,appBuild];
   for(var i=0;i<4;i++){if(v[i]!=local[i])return v[i]>local[i];}
   return false;
 }
@@ -63,6 +63,8 @@ class AboutScreen extends StatelessWidget{
   const Text('Developed by Kutija',style:TextStyle(fontWeight:FontWeight.bold)),
   const Text('Version $appVersion (build $appBuild)'),
   const SizedBox(height:12),
+  const Text('Photo safety: Image Safety Classifier XS (Owen Elliott, MIT; SwiftFormer base, Apache 2.0). License notices included in the APK.'),
+  ListTile(title:const Text('AI model and licenses'),onTap:()=>openExternal(context,'https://huggingface.co/OwenElliott/image-safety-classifier-xs')),
   const Text('Ripple is free to use. Donations are voluntary and do not unlock special privileges.'),
   ListTile(leading:const Icon(Icons.code),title:const Text('GitHub'),onTap:()=>openExternal(context,repositoryUrl)),
  ]));

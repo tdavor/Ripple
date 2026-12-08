@@ -4,8 +4,8 @@ import 'package:flutter/services.dart';
 enum PhotoSafety { clear, blocked, unavailable }
 
 class PhotoModeration {
-  static const channel = MethodChannel('se.kutija.ripple/nudenet');
-  // Confidence is a detector score, not a calibrated probability.
+  static const channel = MethodChannel('se.kutija.ripple/image_safety');
+  // Combined NSFW + NSFL score, not a calibrated probability.
   // Trial threshold; all accepted images still require backend review.
   static PhotoSafety classify(double score) {
     if (!score.isFinite || score < 0 || score > 1) return PhotoSafety.unavailable;
