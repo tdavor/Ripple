@@ -1,0 +1,8 @@
+rules_version = '2';
+service firebase.storage {
+ match /b/{bucket}/o {
+  // No download tokens, direct public URLs or client-side uploads.
+  // Authorized images are served by a callable with fresh access checks.
+  match /{allPaths=**} { allow read, write: if false; }
+ }
+}
