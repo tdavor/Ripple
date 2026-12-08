@@ -224,13 +224,13 @@ jobs:
           $defines = @("--dart-define=APPWRITE_PROJECT_ID=$env:APPWRITE_PROJECT_ID", "--dart-define=APPWRITE_ENDPOINT=$env:APPWRITE_ENDPOINT", "--dart-define=RIPPLE_BUILD_NUMBER=$env:GITHUB_RUN_NUMBER")
           $dir = "C:\RippleBuilds\release-$env:GITHUB_RUN_NUMBER"
           New-Item -ItemType Directory -Force $dir | Out-Null
-          flutter.bat build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64 @defines
+          flutter.bat build apk --release "--build-number=$env:GITHUB_RUN_NUMBER" --split-per-abi --target-platform android-arm,android-arm64,android-x64 @defines
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $outputs = 'build/app/outputs/flutter-apk'
           foreach ($abi in @('arm64-v8a','armeabi-v7a','x86_64')) {
             Copy-Item (Join-Path $outputs "app-$abi-release.apk") (Join-Path $dir "Ripple-$abi.apk") -Force
           }
-          flutter.bat build apk --release --target-platform android-arm,android-arm64,android-x64 @defines
+          flutter.bat build apk --release "--build-number=$env:GITHUB_RUN_NUMBER" --target-platform android-arm,android-arm64,android-x64 @defines
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item (Join-Path $outputs 'app-release.apk') (Join-Path $dir 'Ripple-universal.apk') -Force
           $signer = Join-Path $env:ANDROID_SDK_ROOT 'build-tools\36.0.0\apksigner.bat'

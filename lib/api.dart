@@ -36,6 +36,7 @@ class RippleApi {
   return call('sendDrift',{'image':base64Encode(bytes),'emoji':emoji,'requestId':key,if(questId!=null)'questId':questId});
  }
  Future<void> restore(String key)async{
+  await connect();
   final r=await call('restoreAccount',{'key':key});
   final tokenId=r['tokenId'],secret=r['secret'];
   if(tokenId is! String||secret is! String)throw const RippleFailure('Recovery unavailable.');
