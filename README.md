@@ -1,13 +1,10 @@
-## Remote private testing (Cloudflare Quick Tunnel)
+## Remote private testing without manually entered codes
 
-Keep the local Firebase server running. In a separate PowerShell from the repository root, create one unique invitation per trusted adult tester:
-```powershell
-node functions/src/remote-gateway.js create "Tester 1"
-node functions/src/remote-gateway.js list
-```
-Run `scripts\start-remote.bat`. Verify the gateway is listening on 127.0.0.1:8787 before pressing a key to launch cloudflared. Send the generated HTTPS trycloudflare.com address and the individual invitation code privately to each tester. The new APK accepts both private IPv4 (existing LAN mode) and the HTTPS address. Enter the code each time the app is opened; the code identifies the same server-side account, even after the tunnel address changes. Never share codes between testers. Codes expire in 14 days. To revoke access, run `node functions/src/remote-gateway.js revoke INVITATION_ID` (use the ID from list, not the code). Revoking prevents subsequent requests, not an already-running request. Deleting the account revokes its code.
+Run the local Firebase server first, then double-click scripts/start-remote.bat. This opens registration and launches a loopback-only gateway plus Cloudflare Quick Tunnel. Copy the actual HTTPS trycloudflare.com address shown in the cloudflared window. Testers enter only this URL; the app generates a random 256-bit bearer credential and stores it in Android app-private preferences per exact tunnel hostname. No Firebase token reaches the phone. New registrations are capped at 20 active remote accounts (90-day test credential lifetime). Anyone with the URL can use an available slot while registration is open; this is not an identity verification or production security system.
 
-The gateway binds only to loopback, allows a fixed set of user functions, enforces individual invite authentication, body size, concurrency and rate limits, and keeps emulator tokens server-side. It never proxies Auth, Firestore, Storage, UI, scheduler or moderator endpoints. Existing LAN Auth and Functions remain reachable on a trusted private network only; **never forward them on the router**. For remote testers, use non-sensitive sample photos only; the tunnel provider handles HTTPS traffic. This is not a production security boundary or production hosting. Stop the tunnel and gateway after tests; use your existing local phone/account for manual moderation. Gateway invite/account files are stored under the Windows user's LOCALAPPDATA\\RippleRemote, outside Git. Keep these private, back them up only if needed, and keep emulator exports consistent. A Quick Tunnel URL changes on restart and has no uptime guarantee. Test the actual tunnel before inviting friends.
+Close new registrations after all friends have connected: `node functions/src/remote-gateway.js close`. Reopen with `node functions/src/remote-gateway.js open`. List/revoke accounts with `node functions/src/remote-gateway.js list` and `node functions/src/remote-gateway.js revoke ID`. Revocation prevents reuse of the same credential, but an open registration permits a new credential. Existing registered testers can reconnect when registration is closed. Use trusted adults and non-sensitive photos. Moderate from your local Wi-Fi admin phone. Never expose raw emulators.
+
+A Quick Tunnel hostname changes when restarted. Credentials are scoped to that hostname to avoid sending credentials to a different server: entering a new URL creates a new test account and consumes another slot. Revoke unused accounts if necessary. Stop the tunnel and gateway when testing ends. Existing LAN mode is unchanged. No cloud billing is required.
 
 # LOCAL DEVELOPMENT (default, no billing)
 

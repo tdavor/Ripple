@@ -23,11 +23,15 @@ class RemoteFailure implements Exception {
 }
 class RippleApi {
   FirebaseFunctions get functions => FirebaseFunctions.instanceFor(region: 'europe-west1');
+  Future<void> enroll() async {await remoteCall('/v1/enroll',const {});}
   Future<Map<String,dynamic>> call(String name, [Map<String,dynamic> args = const {}]) async {
     if(!remoteTesting)return object((await functions.httpsCallable(name,options: HttpsCallableOptions(timeout: const Duration(seconds: 130))).call(args)).data);
+    return remoteCall('/v1/call/$name',args);
+  }
+  Future<Map<String,dynamic>> remoteCall(String path,Map<String,dynamic> args) async {
     final client=HttpClient()..connectionTimeout=const Duration(seconds:15);
     try{
-      final request=await client.postUrl(remoteEndpoint!.resolve('/v1/call/$name'));
+      final request=await client.postUrl(remoteEndpoint!.resolve(path));
       request.followRedirects=false;
       request.headers.contentType=ContentType.json;
       request.headers.set(HttpHeaders.authorizationHeader,'Bearer ${remoteTesterCode!}');
@@ -52,10 +56,11 @@ class Session extends ChangeNotifier {
     loading=true;error=null;notifyListeners();
     try {
       if(!remoteTesting&&FirebaseAuth.instance.currentUser==null) await FirebaseAuth.instance.signInAnonymously();
+      if(remoteTesting)await api.enroll();
       final result=await api.call('session');registered=result['registered']==true;country=result['country'] as String?;
       moderator=!remoteTesting&&(await FirebaseAuth.instance.currentUser!.getIdTokenResult(true)).claims?['moderator']==true;
     } catch(e){error=errorText(e);} finally {loading=false;notifyListeners();}
   }
   Future<void> register(String code) async {await api.call('initializeUser',{'country':code,'accepted':true});registered=true;country=code;notifyListeners();}
-  Future<void> delete() async {await api.call('deleteAccount');if(!localDevelopment)try{final prefs=await SharedPreferences.getInstance();await prefs.remove('ripple_push');await FirebaseMessaging.instance.setAutoInitEnabled(false);await FirebaseMessaging.instance.deleteToken();}catch(_){}if(!remoteTesting){await FirebaseAuth.instance.signOut();}else{error='Test account deleted. Close Ripple and enter a new invitation.';}registered=false;country=null;moderator=false;notifyListeners();}
+  Future<void> delete() async {await api.call('deleteAccount');if(!localDevelopment)try{final prefs=await SharedPreferences.getInstance();await prefs.remove('ripple_push');await FirebaseMessaging.instance.setAutoInitEnabled(false);await FirebaseMessaging.instance.deleteToken();}catch(_){}if(!remoteTesting){await FirebaseAuth.instance.signOut();}else{final prefs=await SharedPreferences.getInstance();await prefs.remove('ripple_remote_device_'+remoteEndpoint!.host);remoteTesterCode=null;error='Test account deleted. Close and reopen Ripple to connect again.';}registered=false;country=null;moderator=false;notifyListeners();}
 }

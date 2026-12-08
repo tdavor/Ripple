@@ -19,11 +19,30 @@ test('gateway rejects admin and unknown routes, isolates tester identity, revoke
  assert.equal((await call('moderationQueue',i.code)).status,404);
  assert.equal((await fetch(u+'/emulator/v1/projects/demo-ripple/accounts')).status,404);
  assert.equal(upstream,0);
- const r=await call('session',i.code);assert.equal(r.status,200);assert.deepEqual(await r.json(),{result:{registered:false}});
+ const r=await call('session',i.code);const body=await r.json();assert.equal(r.status,200,JSON.stringify(body));assert.deepEqual(body,{result:{registered:false}});
  assert.equal((await call('dailyChallenge',i.code)).status,200);assert.equal(auths,1);assert.equal(upstream,2);
  store.revoke(i.id);assert.equal((await call('session',i.code)).status,401);assert.equal(upstream,2);
 });
 test('invitations are separate and only hashes are listed',t=>{
  const root=mkdtempSync(join(tmpdir(),'ripple-invites-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
  const s=inviteStore(root),a=s.create('A'),b=s.create('B');assert.notEqual(a.code,b.code);assert.notEqual(a.id,a.code);assert.equal(s.list().length,2);assert.ok(!JSON.stringify(s.list()).includes(a.code));
+});
+
+test('code-free enrollment is opt-in, idempotent, bounded, and revocation survives',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'ripple-open-'));const store=inviteStore(root),g=createGateway({root}),u=await listen(g);
+ t.after(()=>{g.closeAllConnections();g.close();rmSync(root,{recursive:true,force:true});});
+ const enroll=code=>fetch(u+'/v1/enroll',{method:'POST',headers:{authorization:'Bearer '+code}});
+ const {randomBytes,createHash}=await import('node:crypto'),code=randomBytes(32).toString('hex');
+ assert.equal((await enroll(code)).status,403);
+ store.setRegistration(true);
+ assert.equal((await enroll(code)).status,200);
+ assert.equal((await enroll(code)).status,200);
+ store.setRegistration(false);
+ assert.equal((await enroll(code)).status,200);
+ assert.equal((await enroll(randomBytes(32).toString('hex'))).status,403);
+ store.setRegistration(true);
+ for(let i=0;i<19;i++)store.enroll(randomBytes(32).toString('hex'));
+ assert.equal((await enroll(randomBytes(32).toString('hex'))).status,429);
+ store.revoke(createHash('sha256').update(code).digest('hex'));
+ assert.equal((await enroll(code)).status,403);
 });
