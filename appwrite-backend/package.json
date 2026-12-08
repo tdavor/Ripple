@@ -4,10 +4,11 @@
   "type": "module",
   "main": "src/index.js",
   "scripts": {
-    "check": "node --check src/index.js && node --check src/engine.js",
+    "check": "node --check src/index.js && node --check src/engine.js && node --check src/moderation.js",
     "test": "node --test"
   },
   "dependencies": {
-    "sharp": "^0.34.0"
+    "sharp": "^0.34.0",
+    "onnxruntime-node": "1.23.2"
   }
 }

@@ -12,7 +12,7 @@ REV = "2b33625727f94d117e9896bec2521d8fa030caa2"
 BASE = "https://huggingface.co/OwenElliott/image-safety-classifier-xs/resolve/" + REV + "/"
 DIGEST = "8c28c49d9075f3ad15ebdc2961f02d5b3f99be944815b848b49c9f0e6f3fb689"
 assets = ROOT / "android/app/src/main/assets"
-target = assets / "image_safety"
+target = ROOT / "appwrite-backend/model" if "--backend" in sys.argv else assets / "image_safety"
 
 def download(remote, dest):
     if sys.platform == "win32":
@@ -45,7 +45,8 @@ with tempfile.TemporaryDirectory() as d:
         "https://huggingface.co/OwenElliott/image-safety-classifier-xs\n"
         "Revision: " + REV + "\nSHA256: " + DIGEST + "\n", encoding="utf-8")
     # Remove only obsolete generated model assets; no user photos are touched.
-    shutil.rmtree(assets / "nudenet", ignore_errors=True)
+    if "--backend" not in sys.argv:
+        shutil.rmtree(assets / "nudenet", ignore_errors=True)
     shutil.rmtree(target, ignore_errors=True)
     shutil.copytree(stage, target)
     print("Bundled verified Image Safety Classifier XS:", model.stat().st_size, "bytes")

@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
-const appVersion='1.3.1';
-const appBuild=int.fromEnvironment('RIPPLE_BUILD_NUMBER',defaultValue:5);
+const appVersion='1.3.2';
+const appBuild=int.fromEnvironment('RIPPLE_BUILD_NUMBER',defaultValue:6);
 const donationUrl='https://buymeacoffee.com/wjkrddbhyx';
 const repositoryUrl='https://github.com/tdavor/Ripple';
 
@@ -16,7 +16,7 @@ Future<void> openExternal(BuildContext context,String url) async {
 
 bool newerRelease(List<dynamic> v){
   if(v.length!=4||v.any((x)=>x is! int||x<0))return false;
-  final local=[1,3,1,appBuild];
+  final local=[1,3,2,appBuild];
   for(var i=0;i<4;i++){if(v[i]!=local[i])return v[i]>local[i];}
   return false;
 }

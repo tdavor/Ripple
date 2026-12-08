@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import {ApiError,run,readOnly} from './engine.js';
 import {checkRelease} from './updates.js';
+import {scanPhoto} from './moderation.js';
 const db='/tablesdb/ripple/tables/beta_state/rows/state',files='/storage/buckets/ripple_photos/files';
 const MAX_STATE=262144;
 export default async ({req,res,error})=>{
@@ -55,9 +56,11 @@ export default async ({req,res,error})=>{
    if(bytes.length>180000)throw new ApiError('Photo too large');
    const reserved=await change(actor,'reserveUpload',args);
    if(reserved.existing)return res.json({result:reserved});
+   const moderation=await scanPhoto(bytes);
+   if(moderation.decision==='blocked'){result=await change(actor,'finishUpload',{driftId:reserved.id,success:true,...moderation});return res.json({result},200,{'cache-control':'no-store'});}
    try{const form=new FormData();form.append('fileId',reserved.id);form.append('file',new Blob([bytes],{type:'image/jpeg'}),reserved.id+'.jpg');await call(files,{method:'POST',body:form});}
    catch(e){await change(actor,'finishUpload',{driftId:reserved.id,success:false}).catch(()=>{});throw new ApiError('Photo upload failed',503);}
-   result=await change(actor,'finishUpload',{driftId:reserved.id,success:true});
+   result=await change(actor,'finishUpload',{driftId:reserved.id,success:true,...moderation});
   }else if(action==='imageBytes'){const {fileId}=await change(actor,action,args);const bytes=await call(files+'/'+fileId+'/download',{binary:true});result={image:bytes.toString('base64')};}
   else {result=await change(actor,action,args);if(action==='deleteAccount'){await call('/users/'+actor.id+'/sessions',{method:'DELETE'}).catch(()=>{});}}
   // Data deletion is logically immediate. Physical file cleanup is a separate maintenance step.

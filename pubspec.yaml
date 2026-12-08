@@ -1,7 +1,7 @@
 name: ripple
 publish_to: none
 description: Send a moment. Watch the ripple.
-version: 1.3.1+5
+version: 1.3.2+6
 environment:
   sdk: '>=3.6.0 <4.0.0'
 dependencies:
