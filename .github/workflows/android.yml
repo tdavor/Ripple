@@ -13,9 +13,9 @@ concurrency:
 jobs:
   checks:
     # Only run trusted push/manual jobs after the repository is private.
-    # Dedicated Ripple runner registration is required.
+    # Use the repository's registered Windows x64 runner (HPVELIKI).
     if: github.repository == 'tdavor/Ripple' && github.event.repository.private == true && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: [self-hosted, Windows, X64, ripple]
+    runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 60
     defaults:
       run:
