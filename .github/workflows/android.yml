@@ -124,16 +124,27 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           flutter.bat --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          flutter.bat doctor -v
-          # Doctor also checks unrelated Windows desktop/IDE tools. Do not block Android tests on those.
+          # Print Android SDK state without requiring a configured APK build for source validation.
+          $sdkCandidates = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, "$env:LOCALAPPDATA\Android\Sdk")
+          $sdk = $sdkCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | Select-Object -First 1
+          if ($sdk) {
+            Write-Host "Android SDK found: $sdk"
+            "ANDROID_HOME=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          } else {
+            Write-Host 'Android SDK not found. Source tests can continue; APK generation requires an SDK.'
+          }
           exit 0
       - name: Backend dependencies and tests
+        working-directory: functions
         run: |
-          npm.cmd install --prefix functions
+          $ErrorActionPreference = 'Stop'
+          if (!(Test-Path -LiteralPath 'package.json' -PathType Leaf)) { throw "Backend package.json missing in $PWD" }
+          Write-Host "Backend working directory: $PWD"
+          npm.cmd install --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm.cmd run check --prefix functions
+          npm.cmd run check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm.cmd test --prefix functions
+          npm.cmd test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Bootstrap Android and validate Flutter
         run: |
