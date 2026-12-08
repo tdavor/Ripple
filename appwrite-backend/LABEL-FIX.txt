@@ -1,0 +1,1 @@
+Backend hotfix: Appwrite alphanumeric moderator label ripplemoderator.
