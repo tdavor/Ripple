@@ -36,7 +36,7 @@ export default async ({req,res,error})=>{
  try{
   if(!endpoint||!project||!key||!jwt)throw new ApiError('Sign in first',401);
   const account=await call('/account',{jwtOnly:true});if(account.$id!==req.headers['x-appwrite-user-id'])throw new ApiError('Invalid identity',403);
-  const actor={id:account.$id,moderator:(account.labels||[]).includes('ripple_moderator')};
+  const actor={id:account.$id,moderator:(account.labels||[]).includes('ripplemoderator')};
   const {action,args={}}=req.bodyJson||{};if(typeof action!=='string'||!args||Array.isArray(args)||typeof args!=='object')throw new ApiError('Invalid request');
   if(['reserveUpload','finishUpload'].includes(action))throw new ApiError('Internal action',403);
   let result;

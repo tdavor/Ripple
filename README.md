@@ -28,7 +28,7 @@ This branch uses Appwrite Cloud exclusively in the Android client. No Firebase S
 3. Storage: bucket ID ripple_photos, private, max file size 180000 bytes, jpg allowed. No client permissions.
 4. Functions: create ripple-api, Node.js 22, root appwrite-backend, entry src/index.js, install npm install, execute role Users (authenticated including anonymous), scopes rows.read, rows.write, files.read, files.write, sessions.write as available. Configure no public execution. Deploy code from this branch only. Do not send API keys to phones or chat.
 5. Set GitHub repository variables APPWRITE_PROJECT_ID and APPWRITE_ENDPOINT (e.g. https://fra.cloud.appwrite.io/v1), then rerun the Appwrite branch build. Without these the APK is compile-only.
-6. Moderator: add user label ripple_moderator via Appwrite Console, not client. Test two distinct accounts and validate every endpoint against actual cloud.
+6. Moderator: add user label ripplemoderator via Appwrite Console, not client. Test two distinct accounts and validate every endpoint against actual cloud.
 
 This is a bounded implementation for a private beta, not production: 20 accounts, 100 photo records, 256 KiB serialized metadata, 5 uploads/day/account, 180 KB photo limit. A transaction revision guards shared state. Appwrite transaction API and file response sizes must be verified in live integration. Manual moderation only. Push and analytics disabled. Physical deletion of flagged/deleted files and Appwrite user records, scheduled ageing, full discovery/rescue edge cases and normalized tables are still outstanding; do not distribute to public before completion. Free quotas are provider limits, not guarantees of availability. Existing Firebase data is not migrated. Use non-sensitive test photos.
 

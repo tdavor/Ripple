@@ -1,0 +1,56 @@
+name: Package Ripple v1.3.2 backend for mobile deployment
+on:
+  push:
+    branches: [backend-package-v1.3.2-label-fix]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'tdavor/Ripple' && github.event.repository.private == true
+    permissions:
+      contents: write
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare verified model and backend archive
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python scripts/prepare_image_safety.py --backend
+          if ($LASTEXITCODE -ne 0) { throw 'Model preparation failed' }
+          $archive = Join-Path $env:RUNNER_TEMP 'Ripple-backend-v1.3.2-label-fix.tar.gz'
+          tar.exe -czf $archive -C appwrite-backend package.json src model
+          if ($LASTEXITCODE -ne 0) { throw 'Archive creation failed' }
+          $entries = @(tar.exe -tzf $archive)
+          if ($LASTEXITCODE -ne 0) { throw 'Archive verification failed' }
+          foreach ($entry in @('package.json','src/index.js','src/moderation.js','model/image-safety-classifier-xs.onnx','model/LICENSE-MIT.txt','model/LICENSE-APACHE-SwiftFormer.txt')) {
+            if ($entries -notcontains $entry) { throw "Missing $entry" }
+          }
+          if ($entries | Where-Object { $_ -match '(^|/)(node_modules|\.env|\.git)(/|$)' }) { throw 'Unexpected archive contents' }
+          "RIPPLE_BACKEND_ARCHIVE=$archive" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Attach backend to existing private v1.3.2 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+          $base = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY"
+          $tag = 'v1.3.2-appwrite-beta.37'
+          $release = Invoke-RestMethod -Uri "$base/releases/tags/$tag" -Headers $headers
+          if ($release.draft -or $release.tag_name -ne $tag) { throw 'Release mismatch' }
+          if ($release.assets | Where-Object { $_.name -eq 'Ripple-backend-v1.3.2-label-fix.tar.gz' }) { throw 'Backend package already exists' }
+          $upload = $release.upload_url.Split('{')[0]
+          $archive = $env:RIPPLE_BACKEND_ARCHIVE
+          $asset = Invoke-RestMethod -Method Post -Uri ($upload + '?name=Ripple-backend-v1.3.2-label-fix.tar.gz') -Headers $headers -ContentType 'application/gzip' -InFile $archive
+          if ($asset.state -ne 'uploaded' -or [long]$asset.size -ne (Get-Item $archive).Length) { throw 'Upload verification failed' }
+          Write-Host "Backend uploaded: $($asset.browser_download_url)"
+          "Backend uploaded: $($asset.browser_download_url)" | Out-File $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
