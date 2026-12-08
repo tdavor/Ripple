@@ -16,7 +16,7 @@ jobs:
     # Use the repository's registered Windows x64 runner (HPVELIKI).
     if: github.repository == 'tdavor/Ripple' && github.event.repository.private == true && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, Windows, X64]
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
@@ -156,6 +156,47 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           flutter.bat test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Provision dedicated Android SDK
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $sdk = Join-Path $env:RUNNER_TOOL_CACHE 'Ripple-Android-SDK'
+          $tools = Join-Path $sdk 'cmdline-tools\latest'
+          $manager = Join-Path $tools 'bin\sdkmanager.bat'
+          if (!(Test-Path -LiteralPath $manager -PathType Leaf)) {
+            $archive = Join-Path $env:RUNNER_TEMP 'commandlinetools-win-15859902_latest.zip'
+            $stage = Join-Path $env:RUNNER_TEMP ('ripple-sdk-' + [guid]::NewGuid().ToString())
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://dl.google.com/android/repository/commandlinetools-win-15859902_latest.zip' -OutFile $archive
+            $expected = '90ae805d20434428bffcb699c290860f19bb5f66a67e6b330067e3de801fb04a'
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) { throw 'Android command-line tools checksum mismatch.' }
+            Expand-Archive -LiteralPath $archive -DestinationPath $stage
+            New-Item -ItemType Directory -Path (Split-Path -Parent $tools) -Force | Out-Null
+            if (Test-Path -LiteralPath $tools) { Remove-Item -LiteralPath $tools -Recurse -Force }
+            Move-Item -LiteralPath (Join-Path $stage 'cmdline-tools') -Destination $tools
+            Remove-Item -LiteralPath $archive -Force
+            Remove-Item -LiteralPath $stage -Recurse -Force
+          }
+          $env:ANDROID_HOME = $sdk
+          $env:ANDROID_SDK_ROOT = $sdk
+          foreach ($name in @('ANDROID_HOME','ANDROID_SDK_ROOT')) {
+            "$name=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
+          (Join-Path $tools 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          (Join-Path $sdk 'platform-tools') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          # Standard SDK installation in CI. Licenses are scoped to this dedicated SDK.
+          $answers = 1..100 | ForEach-Object { 'y' }
+          $answers | & $manager "--sdk_root=$sdk" --licenses
+          if ($LASTEXITCODE -ne 0) { throw 'Android SDK license setup failed.' }
+          & $manager "--sdk_root=$sdk" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
+          if ($LASTEXITCODE -ne 0) { throw 'Android SDK package installation failed.' }
+          flutter.bat config --android-sdk "$sdk" --jdk-dir "$env:JAVA_HOME"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter.bat doctor -v
+          exit 0
       - name: Configure Firebase and build debug APK
         id: apk
         env:
@@ -170,27 +211,34 @@ jobs:
           } elseif (Test-Path -LiteralPath $local -PathType Leaf) {
             Copy-Item -LiteralPath $local -Destination $target -Force
           } else {
-            Write-Host 'No Firebase configuration; checks passed but APK build skipped.'
-            'APK skipped: configure Firebase on the local runner.' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-            "built=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-            exit 0
+            Write-Host 'No Firebase configuration. Building an offline compile-check APK only; live Ripple functions will not work.'
           }
+          $configured = Test-Path -LiteralPath $target -PathType Leaf
           try {
-            $config = Get-Content -LiteralPath $target -Raw | ConvertFrom-Json
-            $packages = @($config.client | ForEach-Object { $_.client_info.android_client_info.package_name })
-            if ($packages -notcontains 'se.kutija.ripple') { throw 'Firebase config must contain Android package se.kutija.ripple.' }
-            python.exe scripts/enable_google_services.py
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($configured) {
+              $config = Get-Content -LiteralPath $target -Raw | ConvertFrom-Json
+              $packages = @($config.client | ForEach-Object { $_.client_info.android_client_info.package_name })
+              if ($packages -notcontains 'se.kutija.ripple') { throw 'Firebase config must contain Android package se.kutija.ripple.' }
+              python.exe scripts/enable_google_services.py
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
             flutter.bat build apk --debug
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             "built=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+            if ($configured) {
+              "artifact=Ripple-debug-apk" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+              "Firebase configured; backend integration still requires deployment and testing." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            } else {
+              "artifact=Ripple-debug-compile-only-NO-FIREBASE" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+              "Compile-only APK: Firebase configuration missing; not a functional release." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            }
           } finally {
             Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
           }
       - uses: actions/upload-artifact@v4
         if: steps.apk.outputs.built == 'true'
         with:
-          name: Ripple-debug-apk
+          name: ${{ steps.apk.outputs.artifact }}
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 7
