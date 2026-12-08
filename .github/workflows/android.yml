@@ -188,11 +188,28 @@ jobs:
           (Join-Path $tools 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           (Join-Path $sdk 'platform-tools') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           # Standard SDK installation in CI. Licenses are scoped to this dedicated SDK.
-          $answers = 1..100 | ForEach-Object { 'y' }
-          $answers | & $manager "--sdk_root=$sdk" --licenses
-          if ($LASTEXITCODE -ne 0) { throw 'Android SDK license setup failed.' }
-          & $manager "--sdk_root=$sdk" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
-          if ($LASTEXITCODE -ne 0) { throw 'Android SDK package installation failed.' }
+          # Windows PowerShell piping to batch files can lose interactive input.
+          $answers = Join-Path $env:RUNNER_TEMP 'ripple-sdk-answers.txt'
+          $batch = Join-Path $env:RUNNER_TEMP 'ripple-sdk-install.cmd'
+          [IO.File]::WriteAllLines($answers, [string[]](1..100 | ForEach-Object { 'y' }), [Text.Encoding]::ASCII)
+          @(
+            '@echo off',
+            ('call "{0}" "--sdk_root={1}" --licenses < "{2}"' -f $manager,$sdk,$answers),
+            'if errorlevel 1 exit /b 1',
+            ('call "{0}" "--sdk_root={1}" "platform-tools" "platforms;android-36" "build-tools;36.0.0" < "{2}"' -f $manager,$sdk,$answers),
+            'exit /b %errorlevel%'
+          ) | Set-Content -LiteralPath $batch -Encoding Ascii
+          try {
+            & cmd.exe /d /c $batch
+            if ($LASTEXITCODE -ne 0) { throw 'Android SDK installation failed.' }
+          } finally {
+            Remove-Item -LiteralPath $answers,$batch -Force -ErrorAction SilentlyContinue
+          }
+          foreach ($relative in @('platform-tools\adb.exe','platforms\android-36\android.jar','build-tools\36.0.0\aapt2.exe')) {
+            if (!(Test-Path -LiteralPath (Join-Path $sdk $relative) -PathType Leaf)) {
+              throw "Android SDK installation incomplete: $relative. Review SDK license acceptance and installer output."
+            }
+          }
           flutter.bat config --android-sdk "$sdk" --jdk-dir "$env:JAVA_HOME"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           flutter.bat doctor -v
