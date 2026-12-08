@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'api.dart';
 import 'world.dart';
 import 'screens.dart';
+import 'app_info.dart';
 
 const red=Color(0xffff414b);
 Future<void> main() async {
@@ -22,8 +23,10 @@ class RippleApp extends StatefulWidget {
 }
 class _RippleAppState extends State<RippleApp>{
   final session=Session();
-  @override void initState(){super.initState();session.start();}
+  final navKey=GlobalKey<NavigatorState>();
+  @override void initState(){super.initState();start();}
+  Future<void> start()async{await session.start();if(!mounted||session.error!=null)return;WidgetsBinding.instance.addPostFrameCallback((_){final context=navKey.currentContext;if(mounted&&context!=null)UpdateChecker.check(context,session.api);});}
   @override void dispose(){session.dispose();super.dispose();}
-  @override Widget build(BuildContext context)=>MaterialApp(title:'Ripple',debugShowCheckedModeBanner:false,theme:rippleTheme(),home:ListenableBuilder(listenable:session,builder:(context,_)=>session.loading?const Scaffold(body:Center(child:CircularProgressIndicator())):session.error!=null?Scaffold(body:SafeArea(child:Padding(padding:const EdgeInsets.all(28),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[const Text('Connection unavailable'),const SizedBox(height:12),Text(session.error!),const SizedBox(height:24),FilledButton(onPressed:session.start,child:const Text('Retry'))])))):session.registered?HomeScreen(session:session,world:widget.world):Onboarding(session:session,world:widget.world)));
+  @override Widget build(BuildContext context)=>MaterialApp(navigatorKey:navKey,title:'Ripple',debugShowCheckedModeBanner:false,theme:rippleTheme(),home:ListenableBuilder(listenable:session,builder:(context,_)=>session.loading?const Scaffold(body:Center(child:CircularProgressIndicator())):session.error!=null?Scaffold(body:SafeArea(child:Padding(padding:const EdgeInsets.all(28),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[const Text('Connection unavailable'),const SizedBox(height:12),Text(session.error!),const SizedBox(height:24),FilledButton(onPressed:start,child:const Text('Retry'))])))):session.registered?HomeScreen(session:session,world:widget.world):Onboarding(session:session,world:widget.world)));
 }
 

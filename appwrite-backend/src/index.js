@@ -1,5 +1,6 @@
 import sharp from 'sharp';
-import {ApiError,initialState,run,readOnly} from './engine.js';
+import {ApiError,run,readOnly} from './engine.js';
+import {checkRelease} from './updates.js';
 const db='/tablesdb/ripple/tables/beta_state/rows/state',files='/storage/buckets/ripple_photos/files';
 const MAX_STATE=262144;
 export default async ({req,res,error})=>{
@@ -38,7 +39,17 @@ export default async ({req,res,error})=>{
   const {action,args={}}=req.bodyJson||{};if(typeof action!=='string'||!args||Array.isArray(args)||typeof args!=='object')throw new ApiError('Invalid request');
   if(['reserveUpload','finishUpload'].includes(action))throw new ApiError('Internal action',403);
   let result;
-  if(action==='sendDrift'){
+  if(action==='checkUpdate'){
+   result=await checkRelease(process.env.RIPPLE_GITHUB_READ_TOKEN);
+  }else if(action==='restoreAccount'){
+   const verified=await change(actor,action,args);
+   if(verified.denied)throw new ApiError(verified.limited?'Too many recovery attempts. Try again later.':'Recovery key not recognized',verified.limited?429:403);
+   // No client-chosen target or admin flags. Mint only after a committed recovery check.
+   stage='recovery token';
+   const token=await call('/users/'+encodeURIComponent(verified.userId)+'/tokens',{method:'POST',body:{length:32,expire:120}});
+   if(typeof token.$id!=='string'||typeof token.secret!=='string')throw new ApiError('Could not restore account',503);
+   result={tokenId:token.$id,secret:token.secret};
+  }else if(action==='sendDrift'){
    if(typeof args.image!=='string'||args.image.length>250000)throw new ApiError('Photo too large');
    let bytes;try{bytes=await sharp(Buffer.from(args.image,'base64'),{limitInputPixels:4000000}).rotate().resize({width:900,height:900,fit:'inside',withoutEnlargement:true}).jpeg({quality:70}).toBuffer();}catch{throw new ApiError('Invalid photo');}
    if(bytes.length>180000)throw new ApiError('Photo too large');

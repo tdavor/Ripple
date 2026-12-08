@@ -35,11 +35,22 @@ class RippleApi {
   if(safety==PhotoSafety.unavailable)throw const RippleFailure('Photo safety check unavailable. Please try again.');
   return call('sendDrift',{'image':base64Encode(bytes),'emoji':emoji,'requestId':key,if(questId!=null)'questId':questId});
  }
+ Future<void> restore(String key)async{
+  final r=await call('restoreAccount',{'key':key});
+  final tokenId=r['tokenId'],secret=r['secret'];
+  if(tokenId is! String||secret is! String)throw const RippleFailure('Recovery unavailable.');
+  await account.deleteSession(sessionId:'current');
+  await account.createSession(tokenId:tokenId,secret:secret);
+ }
  Future<void> log(String event)async{}
 }
 class Session extends ChangeNotifier {
  final api=RippleApi();bool loading=true,registered=false,moderator=false;String? country,error;
  Future<void> start()async{loading=true;error=null;notifyListeners();try{await api.connect();final r=await api.call('session');registered=r['registered']==true;country=r['country'] as String?;moderator=r['moderator']==true;}catch(e){error=errorText(e);}finally{loading=false;notifyListeners();}}
+ Future<void> restore(String key)async{
+  await api.restore(key);
+  await start();
+ }
  Future<void> register(String code)async{await api.call('initializeUser',{'country':code,'accepted':true});registered=true;country=code;notifyListeners();}
  Future<void> delete()async{await api.call('deleteAccount');try{await api.account.deleteSession(sessionId:'current');}catch(_){}registered=false;moderator=false;country=null;error='Account deleted. Restart Ripple to create a new account.';notifyListeners();}
 }

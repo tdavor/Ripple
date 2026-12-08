@@ -1,7 +1,7 @@
 // Deliberately bounded closed beta. No client table permissions.
 import {dailyQuest,journeyProgress,passport,activeSpan,DAY,isStranded,pauseJourney} from './journeys.js';
 import {REACTIONS,EMOJIS,REASONS,reportDecision} from './policy.js';
-import {randomUUID,randomInt,createHash} from 'node:crypto';
+import {randomUUID,randomInt,randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 const countries=new Set(JSON.parse(readFileSync(new URL('./countries.json',import.meta.url))));
 export class ApiError extends Error{constructor(message,status=400){super(message);this.status=status;}}
@@ -21,14 +21,41 @@ function release(s,d){if(d.holder&&s.users[d.holder]?.activeDrift===d.id)s.users
 function age(s,at){for(const d of Object.values(s.drifts)){if(d.holder&&d.leaseUntil<=at)release(s,d);if(d.status==='active'&&isStranded(d,at)&&!d.stranded){Object.assign(d,pauseJourney(d,at));d.stranded=true;}if(d.status==='processing'&&at-d.createdAt>600000)deleteDrift(s,d);}}
 function page(items,after,limit){const i=after?items.findIndex(x=>x.id===after)+1:0;assert(!after||i>0,'Invalid cursor');return {items:items.slice(i,i+limit),next:items.length>i+limit?items[i+limit-1].id:null};}
 export function run(s,actor,action,a={},at=Date.now()){
- const u=actor.id,moderator=actor.moderator===true;assert(typeof u==='string'&&/^[a-zA-Z0-9_-]{1,36}$/.test(u),'Sign in first',401);const user=s.users[u];assert(!s.deletedAccounts.includes(u),'Account deleted',403);
+ const u=actor.id,moderator=actor.moderator===true;assert(typeof u==='string'&&/^[a-zA-Z0-9_-]{1,36}$/.test(u),'Sign in first',401);const user=Object.hasOwn(s.users,u)?s.users[u]:null;assert(!s.deletedAccounts.includes(u),'Account deleted',403);
  const d=s.drifts[a.driftId],mine=()=>own(s,u,a.driftId),admin=()=>assert(moderator,'Moderator only',403);
  if(action==='session')return {registered:!!user,country:user?.country,moderator};
+ if(action==='restoreAccount'){
+  // Only an authenticated, not-yet-registered anonymous account may recover.
+  assert(!user&&!moderator,'Restore from the welcome screen on a fresh installation',403);
+  const key=typeof a.key==='string'?a.key.trim().toLowerCase().replace(/[\s-]/g,''):'';
+  const window=15*60*1000;
+  let limits=s.recoveryAttempts??={global:[],byUser:[]};
+  limits.global=limits.global.filter(t=>t>at-window);
+  limits.byUser=limits.byUser.filter(x=>x.at>at-window);
+  if(limits.global.length>=60||limits.byUser.filter(x=>x.uid===u).length>=5)return {denied:true,limited:true};
+  limits.global.push(at);limits.byUser.push({uid:u,at});
+  if(!/^[a-f0-9]{64}$/.test(key))return {denied:true};
+  const hash=createHash('sha256').update('ripple-recovery-v1:'+key).digest();
+  let target=null;
+  for(const [id,v] of Object.entries(s.users)){
+   if(typeof v.recoveryHash==='string'&&/^[a-f0-9]{64}$/.test(v.recoveryHash)&&timingSafeEqual(hash,Buffer.from(v.recoveryHash,'hex')))target=id;
+  }
+  return target?{userId:target}:{denied:true};
+ }
  if(action==='initializeUser'){assert(countries.has(a.country)&&a.accepted===true,'Select country and accept rules');if(!user){assert(Object.keys(s.users).length<20,'Beta is full',429);s.users[u]={country:a.country,activeDrift:null,blocked:[],received:0,rescued:0,sendDay:'',sendCount:0,lastSend:0,trustScore:0};}return {country:s.users[u].country};}
  assert(user,'Complete onboarding first',403);
  const available=(d,rescue=false)=>d.status==='active'&&d.creatorId!==u&&!d.holder&&!!d.stranded===rescue&&s.users[d.creatorId]&&!user.blocked.includes(d.creatorId)&&!s.users[d.creatorId].blocked.includes(u)&&!d.events.some(e=>e.uid===u&&e.action==='viewed');
  const claim=d=>{d.holder=u;d.leaseUntil=at+DAY;user.activeDrift=d.id;addEvent(s,d,'viewed',user.country,u,at);return publicDrift(d);};
  switch(action){
+ case 'recoveryStatus':return {enabled:typeof user.recoveryHash==='string'};
+ case 'rotateRecoveryKey':{
+  assert(at-(user.recoveryRotatedAt||0)>=30000,'Please wait before generating another key',429);
+  const key=randomBytes(32).toString('hex');
+  user.recoveryHash=createHash('sha256').update('ripple-recovery-v1:'+key).digest('hex');
+  user.recoveryRotatedAt=at;
+  return {key:key.match(/.{8}/g).join('-')};
+ }
+ case 'disableRecoveryKey':delete user.recoveryHash;delete user.recoveryRotatedAt;return {ok:true};
  case 'reserveUpload':{assert(/^[a-f0-9]{32}$/.test(a.requestId)&&(!a.emoji||EMOJIS.includes(a.emoji)),'Invalid photo');const id=fileId(u,a.requestId);if(s.drifts[id])return {id,status:s.drifts[id].status,existing:true};const day=new Date(at).toISOString().slice(0,10),count=user.sendDay===day?user.sendCount:0;assert(count<5&&at-user.lastSend>=30000,'Photo limit reached',429);assert(Object.keys(s.drifts).length<100,'Beta photo limit reached',429);const quest=dailyQuest(at);assert(!a.questId||a.questId===quest.id,'Challenge changed');Object.assign(user,{sendDay:day,sendCount:count+1,lastSend:at});s.drifts[id]={id,creatorId:u,creatorCountry:user.country,emoji:a.emoji||'',status:'processing',createdAt:at,lastActivityAt:at,views:0,reactions:0,forwards:0,countries:[user.country],visitedCountries:[],achievements:[],discoveryKeys:[],events:[],reports:[],holder:null,leaseUntil:0,stranded:false,quest:a.questId?quest:null};return {id,status:'processing',existing:false};}
  case 'finishUpload':{const d=mine();assert(d.status==='processing','Upload no longer pending');d.status=a.success?'pending':'blocked';if(!a.success&&!s.garbage.includes(d.id))s.garbage.push(d.id);return {id:d.id,status:d.status};}
  case 'myDrifts':{const p=page(Object.values(s.drifts).filter(d=>d.creatorId===u&&d.status!=='processing').sort((a,b)=>b.createdAt-a.createdAt),a.after,30);return {drifts:p.items.map(publicDrift),next:p.next};}
@@ -53,4 +80,4 @@ export function run(s,actor,action,a={},at=Date.now()){
  default:throw new ApiError('Unsupported action',404);
  }
 }
-export const readOnly=new Set(['session','myDrifts','rippleTimeline','journey','dailyChallenge','journeyStats','discoveries','imageBytes','moderationQueue','listReports']);
+export const readOnly=new Set(['session','recoveryStatus','myDrifts','rippleTimeline','journey','dailyChallenge','journeyStats','discoveries','imageBytes','moderationQueue','listReports']);
