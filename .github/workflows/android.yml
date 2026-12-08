@@ -49,6 +49,24 @@ jobs:
               $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
             }
           }
+      - name: Prepare portable Git if missing
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (Get-Command git.exe -ErrorAction SilentlyContinue) { git.exe --version; exit $LASTEXITCODE }
+          $dir = Join-Path $env:RUNNER_TOOL_CACHE 'Ripple-MinGit-2.56.1'
+          $git = Join-Path $dir 'cmd\git.exe'
+          if (-not (Test-Path -LiteralPath $git)) {
+            $zip = Join-Path $env:RUNNER_TEMP 'MinGit-2.56.1-64-bit.zip'
+            $url = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/MinGit-2.56.1-64-bit.zip'
+            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne '4a92850b6e917da4fd010669b614b55dccf5b0ec333a534cc4be4700dfefdafd') { throw 'MinGit checksum mismatch.' }
+            Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+            Remove-Item -LiteralPath $zip -Force
+          }
+          if (-not (Test-Path -LiteralPath $git)) { throw 'MinGit extraction failed.' }
+          (Join-Path $dir 'cmd') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & $git --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/checkout@v4
         with:
           clean: true
@@ -62,6 +80,35 @@ jobs:
           PSExecutionPolicyPreference: Bypass
         with:
           python-version: '3.12'
+      - name: Prepare Flutter stable if missing
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $existing = Get-Command flutter.bat -ErrorAction SilentlyContinue
+          if ($existing) { Write-Host "Using installed Flutter: $($existing.Source)"; exit 0 }
+          $base = Join-Path $env:RUNNER_TOOL_CACHE 'Ripple-Flutter-stable'
+          $sdk = Join-Path $base 'flutter'
+          $bin = Join-Path $sdk 'bin'
+          $ready = Join-Path $base '.ready'
+          if (-not ((Test-Path -LiteralPath $ready) -and (Test-Path -LiteralPath (Join-Path $bin 'flutter.bat')))) {
+            $ProgressPreference = 'SilentlyContinue'
+            $manifest = Invoke-RestMethod -Uri 'https://storage.googleapis.com/flutter_infra_release/releases/releases_windows.json'
+            $stable = $manifest.releases | Where-Object { $_.hash -eq $manifest.current_release.stable -and $_.channel -eq 'stable' -and (!$_.dart_sdk_arch -or $_.dart_sdk_arch -eq 'x64') } | Select-Object -First 1
+            if (!$stable -or !$stable.archive -or !$stable.sha256) { throw 'Cannot resolve verified Windows stable Flutter SDK.' }
+            $zip = Join-Path $env:RUNNER_TEMP 'ripple-flutter-stable.zip'
+            $url = "https://storage.googleapis.com/flutter_infra_release/releases/$($stable.archive)"
+            Write-Host "Downloading Flutter $($stable.version) into dedicated runner tool cache."
+            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $stable.sha256) { throw 'Flutter SDK checksum mismatch.' }
+            New-Item -ItemType Directory -Path $base -Force | Out-Null
+            if (Test-Path -LiteralPath $sdk) { Remove-Item -LiteralPath $sdk -Recurse -Force }
+            & tar.exe -xf $zip -C $base
+            if ($LASTEXITCODE -ne 0) { throw 'Flutter SDK extraction failed.' }
+            if (!(Test-Path -LiteralPath (Join-Path $bin 'flutter.bat'))) { throw 'Flutter SDK missing after extraction.' }
+            Remove-Item -LiteralPath $zip -Force
+            $stable.version | Out-File -FilePath $ready -Encoding utf8
+          }
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          Write-Host "Flutter SDK available: $sdk"
       - name: Verify local Windows toolchain
         run: |
           $ErrorActionPreference = 'Stop'
@@ -78,6 +125,8 @@ jobs:
           flutter.bat --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           flutter.bat doctor -v
+          # Doctor also checks unrelated Windows desktop/IDE tools. Do not block Android tests on those.
+          exit 0
       - name: Backend dependencies and tests
         run: |
           npm.cmd install --prefix functions
