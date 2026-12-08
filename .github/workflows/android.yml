@@ -31,8 +31,19 @@ jobs:
             'C:\src\flutter\bin',
             'C:\dev\flutter\bin',
             "$env:USERPROFILE\flutter\bin",
-            "$env:USERPROFILE\development\flutter\bin"
+            "$env:USERPROFILE\development\flutter\bin",
+            "$env:USERPROFILE\dev\flutter\bin",
+            "$env:USERPROFILE\src\flutter\bin",
+            "$env:LOCALAPPDATA\Programs\Python\Python312",
+            "$env:LOCALAPPDATA\Programs\Python\Python313",
+            "$env:LOCALAPPDATA\Programs\Python\Python311",
+            'C:\Python312',
+            'C:\Python313',
+            'C:\Python311'
           )
+          $desktopGit = Get-ChildItem -Path "$env:LOCALAPPDATA\GitHubDesktop\app-*\resources\app\git\cmd" -Directory -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if ($desktopGit) { $locations += $desktopGit.FullName }
+          if ($env:FLUTTER_ROOT) { $locations += (Join-Path $env:FLUTTER_ROOT 'bin') }
           foreach ($dir in $locations) {
             if (Test-Path -LiteralPath $dir -PathType Container) {
               $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
@@ -46,6 +57,9 @@ jobs:
         with:
           node-version: '22'
       - uses: actions/setup-python@v5
+        env:
+          # Scope the PowerShell policy to the installer process and its children.
+          PSExecutionPolicyPreference: Bypass
         with:
           python-version: '3.12'
       - name: Verify local Windows toolchain
