@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
+import 'development.dart';
 import 'world.dart';
 import 'screens.dart' show go, toast, space, eyebrow, title, SendScreen, IncomingScreen, panel, muted, photo;
 import 'main.dart' show red;
@@ -58,12 +59,14 @@ class _HomeJourneyPanelState extends State<HomeJourneyPanel> with WidgetsBinding
  Timer? rollover, refreshTimer;
  RippleApi get api=>widget.session.api;
  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);refresh();
+ if(!localDevelopment){
  messages=FirebaseMessaging.onMessage.listen((m){if(m.data['type']=='discovery'&&mounted){refresh();toast(context,'A new Ripple discovery is waiting.');}});
  opened=FirebaseMessaging.onMessageOpenedApp.listen((m){if(m.data['type']=='discovery'&&mounted)openDiscoveries();});
  tokens=FirebaseMessaging.instance.onTokenRefresh.listen((token)async{try{final prefs=await SharedPreferences.getInstance();if(mounted&&widget.session.registered&&(prefs.getBool('ripple_push')??false))await api.call('discoveryPush',{'token':token});}catch(_){}});
- syncToken();refreshTimer=Timer.periodic(const Duration(minutes:2),(_){if(mounted&&ModalRoute.of(context)?.isCurrent==true)refresh();});
+ syncToken();}
+ refreshTimer=Timer.periodic(const Duration(minutes:2),(_){if(mounted&&ModalRoute.of(context)?.isCurrent==true)refresh();});
  }
- Future<void> syncToken()async{try{final prefs=await SharedPreferences.getInstance();if(!mounted)return;if(!(prefs.getBool('ripple_push')??false)){await FirebaseMessaging.instance.setAutoInitEnabled(false);return;}final settings=await FirebaseMessaging.instance.getNotificationSettings();if(settings.authorizationStatus==AuthorizationStatus.authorized||settings.authorizationStatus==AuthorizationStatus.provisional){await FirebaseMessaging.instance.setAutoInitEnabled(true);final token=await FirebaseMessaging.instance.getToken();if(token!=null&&mounted&&widget.session.registered)await api.call('discoveryPush',{'token':token});}else if(mounted){await api.call('discoveryPush',{'token':null});await prefs.setBool('ripple_push',false);await FirebaseMessaging.instance.setAutoInitEnabled(false);await FirebaseMessaging.instance.deleteToken();}}catch(_){}}
+ Future<void> syncToken()async{if(localDevelopment)return;try{final prefs=await SharedPreferences.getInstance();if(!mounted)return;if(!(prefs.getBool('ripple_push')??false)){await FirebaseMessaging.instance.setAutoInitEnabled(false);return;}final settings=await FirebaseMessaging.instance.getNotificationSettings();if(settings.authorizationStatus==AuthorizationStatus.authorized||settings.authorizationStatus==AuthorizationStatus.provisional){await FirebaseMessaging.instance.setAutoInitEnabled(true);final token=await FirebaseMessaging.instance.getToken();if(token!=null&&mounted&&widget.session.registered)await api.call('discoveryPush',{'token':token});}else if(mounted){await api.call('discoveryPush',{'token':null});await prefs.setBool('ripple_push',false);await FirebaseMessaging.instance.setAutoInitEnabled(false);await FirebaseMessaging.instance.deleteToken();}}catch(_){}}
  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed){refresh();syncToken();}}
  @override void dispose(){WidgetsBinding.instance.removeObserver(this);messages?.cancel();opened?.cancel();tokens?.cancel();rollover?.cancel();refreshTimer?.cancel();super.dispose();}
  Future<void> refresh()async{
@@ -220,7 +223,7 @@ class _DiscoveriesScreenState extends State<DiscoveriesScreen>{
  }}
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Discoveries'),actions:[IconButton(onPressed:busy?null:()=>load(),icon:const Icon(Icons.refresh))]),body:ListView(padding:const EdgeInsets.all(20),children:[
  eyebrow('UNEXPECTED LITTLE MOMENTS'),space(),title(context,'Look how far they went.'),space(12),
- SwitchListTile(contentPadding:EdgeInsets.zero,value:push,onChanged:busy||changing?null:toggle,title:const Text('Discovery notifications'),subtitle:const Text('Optional Android notifications. In-app discoveries are always available.')),
+ SwitchListTile(contentPadding:EdgeInsets.zero,value:push,onChanged:localDevelopment||busy||changing?null:toggle,title:const Text('Discovery notifications'),subtitle:const Text(localDevelopment?'Local mode: in-app discoveries only.':'Optional Android notifications. In-app discoveries are always available.')),
  if(items.any((d)=>d['read']!=true))TextButton(onPressed:()=>read(items.where((d)=>d['read']!=true).map((d)=>d['id'] as String).toList()),child:const Text('Mark visible discoveries as read')),
  if(error!=null)Text(error!),if(busy&&items.isEmpty)const Center(child:CircularProgressIndicator()),if(!busy&&items.isEmpty)const Text('Your next discovery is waiting somewhere in the world.',style:TextStyle(color:muted)),
  ...items.map((d)=>TweenAnimationBuilder<double>(key:ValueKey(d['id']),tween:Tween(begin:d['read']==true?1:.92,end:1),duration:const Duration(milliseconds:500),curve:Curves.easeOutBack,builder:(context,v,child)=>Transform.scale(scale:v,child:child),child:Card(color:panel,child:InkWell(borderRadius:BorderRadius.circular(12),onTap:()async{await read([d['id'] as String]);if(mounted)go(context,PassportScreen(api:widget.api,world:widget.world,id:d['driftId'] as String));},child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[if(d['read']!=true)const Text('NEW DISCOVERY',style:TextStyle(color:red,fontSize:10,letterSpacing:1.5)),...objects(d['notices']).map((n)=>Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Text(message(n),style:const TextStyle(fontSize:16,fontWeight:FontWeight.w600)))),Text(dateLabel(d['createdAt']),style:const TextStyle(color:muted,fontSize:11)),const Align(alignment:Alignment.centerRight,child:Icon(Icons.chevron_right,color:red))])))))),

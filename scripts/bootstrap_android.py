@@ -20,6 +20,10 @@ if 'firebase_analytics_collection_enabled' not in s:s=s.replace('</application>'
 if 'firebase_messaging_auto_init_enabled' not in s:s=s.replace('</application>','    <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />\n    </application>')
 if 'android:allowBackup' not in s:s=s.replace('<application','<application android:allowBackup="false"',1)
 manifest.write_text(s)
+# HTTP is allowed ONLY in debug builds for the local emulator via USB reverse.
+debug_manifest=root/'android/app/src/debug/AndroidManifest.xml'
+debug_manifest.parent.mkdir(parents=True,exist_ok=True)
+debug_manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android"><uses-permission android:name="android.permission.INTERNET"/><application android:usesCleartextTraffic="true"/></manifest>')
 # Android 23 is required by the Firebase SDK family used here.
 for gradle in [root/'android/app/build.gradle.kts',root/'android/app/build.gradle']:
     if gradle.exists():

@@ -13,8 +13,12 @@ import sharp from 'sharp';
 import {randomUUID,randomInt} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {REACTIONS,EMOJIS,REASONS,moderationDecision,reportDecision,interactionReward} from './policy.js';
-initializeApp();
+const project=process.env.GCLOUD_PROJECT||process.env.GOOGLE_CLOUD_PROJECT||JSON.parse(process.env.FIREBASE_CONFIG||'{}').projectId;
+const localDemo=project==='demo-ripple';
+if(process.env.FUNCTIONS_EMULATOR==='true'&&!localDemo)throw Error('Use only demo-ripple for local testing.');
+if(localDemo)initializeApp({projectId:'demo-ripple',storageBucket:'demo-ripple.appspot.com'});else initializeApp();
 const db=getFirestore(), bucket=getStorage().bucket(), region='europe-west1';
+function assertLocalServices(){if(localDemo&&(!process.env.FIRESTORE_EMULATOR_HOST||!process.env.FIREBASE_AUTH_EMULATOR_HOST||!process.env.FIREBASE_STORAGE_EMULATOR_HOST))throw Error('Start all four Ripple emulators; no live fallback.');}
 const awsKey=defineSecret('AWS_ACCESS_KEY_ID'), awsSecret=defineSecret('AWS_SECRET_ACCESS_KEY');
 const countries=new Set(JSON.parse(readFileSync(new URL('./countries.json',import.meta.url))));
 const users=db.collection('Users'), drifts=db.collection('Drifts'), events=db.collection('DriftEvents'), reports=db.collection('Reports');
@@ -24,7 +28,7 @@ const fail=(code,msg)=>{throw new HttpsError(code,msg);};
 const uid=r=>r.auth?.uid || fail('unauthenticated','Sign in first.');
 const id=v=>typeof v==='string' && /^[a-zA-Z0-9_-]{1,240}$/.test(v)?v:fail('invalid-argument','Invalid ID.');
 const admin=r=>{uid(r);if(r.auth.token.moderator!==true)fail('permission-denied','Moderator access required.');};
-const callable=(fn,extra={})=>onCall({region,enforceAppCheck:process.env.FUNCTIONS_EMULATOR!=='true',maxInstances:20,...extra},fn);
+const callable=(fn,extra={})=>onCall({region,enforceAppCheck:process.env.FUNCTIONS_EMULATOR!=='true',maxInstances:20,...extra},r=>{assertLocalServices();return fn(r);});
 const viewRef=(d,u)=>events.doc(`${d}_${u}_viewed`);
 const eventRef=(d,u,a)=>events.doc(`${d}_${u}_${a}`);
 const file=d=>bucket.file(`drifts/${d}.jpg`);
@@ -58,7 +62,7 @@ export const sendDrift=callable(async r=>{
  let image;
  try{image=await sharp(Buffer.from(encoded,'base64'),{limitInputPixels:24000000}).rotate().resize({width:1600,height:1600,fit:'inside',withoutEnlargement:true}).jpeg({quality:82}).toBuffer();if(image.length>2000000)throw Error('Large image');}catch{await ref.update({status:'blocked',imageUrl:null});fail('invalid-argument','Invalid image.');}
  let decision={status:'pending',confidence:null},labels=[],model=null;
- try{const client=new RekognitionClient({region:'eu-west-1',credentials:{accessKeyId:awsKey.value(),secretAccessKey:awsSecret.value()}});
+ if(!localDemo)try{const client=new RekognitionClient({region:'eu-west-1',credentials:{accessKeyId:awsKey.value(),secretAccessKey:awsSecret.value()}});
  const result=await client.send(new DetectModerationLabelsCommand({Image:{Bytes:image},MinConfidence:40}));labels=result.ModerationLabels;model=result.ModerationModelVersion||null;decision=moderationDecision(labels);}catch(e){console.error('Moderation unavailable',e.name);}
  try{
  if(decision.status!=='blocked')await file(d).save(image,{contentType:'image/jpeg',metadata:{cacheControl:'private, no-store'}});
@@ -66,7 +70,7 @@ export const sendDrift=callable(async r=>{
  t.update(ref,{status:decision.status,available:decision.status==='active',...(decision.status==='active'?{activatedAt:Date.now(),activeRunSince:Date.now(),activeAccumulatedMs:0,lastActivityAt:Date.now(),nextAgeAt:Date.now()+14*DAY}:{}),moderation:{confidence:decision.confidence,model,labels:(labels||[]).map(l=>({name:l.Name||'',confidence:l.Confidence??null})),reviewedAt:server()},...(decision.status==='blocked'?{imageUrl:null}:{})});});
  }catch(e){await file(d).delete({ignoreNotFound:true}).catch(()=>{});await ref.update({status:'blocked',available:false,imageUrl:null}).catch(()=>{});throw new HttpsError('internal','Upload failed. Try again later.');}
  return {id:d,status:decision.status};
-},{secrets:[awsKey,awsSecret],timeoutSeconds:120,memory:'512MiB'});
+},{secrets:localDemo?[]:[awsKey,awsSecret],timeoutSeconds:120,memory:'512MiB'});
 async function releaseStale(u){const ur=users.doc(u);await db.runTransaction(async t=>{const us=await t.get(ur);const user=ready(us);if(!user.activeDrift)return;const ref=drifts.doc(user.activeDrift),ds=await t.get(ref),d=data(ds);
  if(!d||d.status!=='active'||d.holder!==u||d.leaseUntil?.toMillis()<=Date.now()){t.update(ur,{activeDrift:null});if(d?.holder===u)t.update(ref,{holder:null,available:d.status==='active'&&!d.stranded,leaseUntil:FieldValue.delete(),randomKey:random()});}});}
 // Both regular delivery and rescue use the same transaction, lease and safety checks.
@@ -130,6 +134,7 @@ export const reviewReport=callable(async r=>{admin(r);const report=id(r.data?.re
 export const deleteMyDrift=callable(async r=>{const u=uid(r),d=id(r.data?.driftId),ref=drifts.doc(d);await db.runTransaction(async t=>{const s=await t.get(ref);if(!s.exists||data(s).creatorId!==u)fail('permission-denied','Not your Drift.');t.update(ref,{status:'deleted',available:false,holder:null,imageUrl:null,cleanupDone:false});});await file(d).delete({ignoreNotFound:true});return {ok:true};});
 export const deleteAccount=callable(async r=>{const u=uid(r);await db.runTransaction(async t=>{const s=await t.get(users.doc(u));if(s.exists)t.update(s.ref,{deleting:true});t.set(db.collection('DeletionJobs').doc(u),{createdAt:server()});});return {ok:true};});
 export const maintenance=onSchedule({region,schedule:'every 15 minutes',timeoutSeconds:300,memory:'512MiB'},async()=>{
+ assertLocalServices();
  const expired=await drifts.where('available','==',false).where('leaseUntil','<=',now()).limit(200).get();for(const ds of expired.docs)await db.runTransaction(async t=>{const s=await t.get(ds.ref),d=data(s);if(!d?.holder||d.leaseUntil?.toMillis()>Date.now())return;const ur=users.doc(d.holder),us=await t.get(ur);if(us.exists&&data(us).activeDrift===ds.id)t.update(ur,{activeDrift:null});t.update(ds.ref,{holder:null,leaseUntil:FieldValue.delete(),available:d.status==='active'&&!d.stranded,randomKey:random()});});
  const removed=await drifts.where('status','in',['deleted','blocked']).where('cleanupDone','==',false).limit(100).get();for(const ds of removed.docs){await file(ds.id).delete({ignoreNotFound:true});await ds.ref.update({cleanupDone:true});}
  const stale=await drifts.where('status','==','processing').limit(200).get();for(const s of stale.docs)if(Date.now()-(data(s).createdAt?.toMillis()||Date.now())>600000){await s.ref.update({status:'blocked',imageUrl:null});await file(s.id).delete({ignoreNotFound:true});}
@@ -197,12 +202,14 @@ export const discoveryPush=callable(async r=>{
  await users.doc(u).update({discoveryPushToken:token});return {ok:true};
 });
 export const notifyDiscovery=onDocumentCreated({region,document:'Users/{uid}/Discoveries/{noticeId}'},async e=>{
+ if(localDemo)return;
  const user=await users.doc(e.params.uid).get(),v=data(user);if(!v||v.deleting||!v.discoveryPushToken)return;const d=e.data?.data();if(!d)return;
  try{await getMessaging().send({token:v.discoveryPushToken,notification:{title:'A new Ripple discovery',body:'A moment you sent has a new journey milestone.'},android:{notification:{tag:d.driftId,sound:'default'}},data:{type:'discovery',driftId:d.driftId}});}
  catch(err){if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(err.code)){await db.runTransaction(async t=>{const fresh=await t.get(user.ref);if(data(fresh)?.discoveryPushToken===v.discoveryPushToken)t.update(user.ref,{discoveryPushToken:null});});}else console.error('Discovery push failed',err.code);}
 });
 // Scheduled ageing and stranded marking. Both re-check the fresh document transactionally.
 export const journeyMaintenance=onSchedule({region,schedule:'every 15 minutes',timeoutSeconds:300,memory:'512MiB'},async()=>{
+ assertLocalServices();
  const at=Date.now();
  const stranded=await drifts.where('status','==','active').where('stranded','==',false).where('available','==',true).where('lastActivityAt','<=',at-7*DAY).limit(200).get();
  for(const doc of stranded.docs)await db.runTransaction(async t=>{const fresh=await t.get(doc.ref),d=data(fresh);if(d?.status==='active'&&d.available&&!d.holder&&isStranded(d,at))t.update(doc.ref,{...pauseJourney(d,at),stranded:true,available:false});});

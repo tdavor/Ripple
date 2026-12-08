@@ -1,3 +1,4 @@
+import 'development.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -20,7 +21,7 @@ class RippleApi {
   Future<Map<String,dynamic>> call(String name, [Map<String,dynamic> args = const {}]) async => object((await functions.httpsCallable(name,options: HttpsCallableOptions(timeout: const Duration(seconds: 130))).call(args)).data);
   Future<Uint8List> image(String id) async => base64Decode((await call('imageBytes',{'driftId':id}))['image'] as String);
   Future<Map<String,dynamic>> send(Uint8List bytes,String emoji,String key,{String? questId}) => call('sendDrift',{'image':base64Encode(bytes),'emoji':emoji,'requestId':key,if(questId!=null)'questId':questId});
-  Future<void> log(String event) async {try {await FirebaseAnalytics.instance.logEvent(name:event);} catch (_) {}}
+  Future<void> log(String event) async {if(localDevelopment)return;try {await FirebaseAnalytics.instance.logEvent(name:event);} catch (_) {}}
 }
 class Session extends ChangeNotifier {
   final api = RippleApi();
@@ -35,5 +36,5 @@ class Session extends ChangeNotifier {
     } catch(e){error=errorText(e);} finally {loading=false;notifyListeners();}
   }
   Future<void> register(String code) async {await api.call('initializeUser',{'country':code,'accepted':true});registered=true;country=code;notifyListeners();}
-  Future<void> delete() async {await api.call('deleteAccount');try{final prefs=await SharedPreferences.getInstance();await prefs.remove('ripple_push');await FirebaseMessaging.instance.setAutoInitEnabled(false);await FirebaseMessaging.instance.deleteToken();}catch(_){}await FirebaseAuth.instance.signOut();registered=false;country=null;moderator=false;notifyListeners();}
+  Future<void> delete() async {await api.call('deleteAccount');if(!localDevelopment)try{final prefs=await SharedPreferences.getInstance();await prefs.remove('ripple_push');await FirebaseMessaging.instance.setAutoInitEnabled(false);await FirebaseMessaging.instance.deleteToken();}catch(_){}await FirebaseAuth.instance.signOut();registered=false;country=null;moderator=false;notifyListeners();}
 }
