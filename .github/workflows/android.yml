@@ -250,14 +250,7 @@ jobs:
             body = "Private closed beta. Debug APK configured for the Ripple Appwrite project. No Firebase server needed. Cloud integration and deletion/maintenance are not fully verified. Use non-sensitive test photos only. SHA-256: $hash"
           } | ConvertTo-Json -Compress
           $release = Invoke-RestMethod -Method Post -Uri "$base/releases" -Headers $headers -ContentType 'application/json' -Body $payload
-          $upload = $release.upload_url -replace '\{.*\}
-        continue-on-error: true
-        with:
-          name: Ripple-appwrite-debug
-          path: build/app/outputs/flutter-apk/app-debug.apk
-          if-no-files-found: error
-          retention-days: 7
-,''
+          $upload = $release.upload_url.Split('{')[0]
           $asset = Invoke-RestMethod -Method Post -Uri ($upload + '?name=Ripple-appwrite-debug.apk') -Headers $headers -ContentType 'application/vnd.android.package-archive' -InFile $apk
           if ($asset.state -ne 'uploaded' -or [long]$asset.size -ne $size) { throw 'Release asset verification failed; release remains draft.' }
           $published = Invoke-RestMethod -Method Patch -Uri "$base/releases/$($release.id)" -Headers $headers -ContentType 'application/json' -Body '{"draft":false,"prerelease":true}'
