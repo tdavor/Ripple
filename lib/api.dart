@@ -35,5 +35,5 @@ class Session extends ChangeNotifier {
     } catch(e){error=errorText(e);} finally {loading=false;notifyListeners();}
   }
   Future<void> register(String code) async {await api.call('initializeUser',{'country':code,'accepted':true});registered=true;country=code;notifyListeners();}
-  Future<void> delete() async {await api.call('deleteAccount');try{final prefs=await SharedPreferences.getInstance();await prefs.remove('ripple_push');await FirebaseMessaging.instance.deleteToken();}catch(_){}await FirebaseAuth.instance.signOut();registered=false;country=null;moderator=false;notifyListeners();}
+  Future<void> delete() async {await api.call('deleteAccount');try{final prefs=await SharedPreferences.getInstance();await prefs.remove('ripple_push');await FirebaseMessaging.instance.setAutoInitEnabled(false);await FirebaseMessaging.instance.deleteToken();}catch(_){}await FirebaseAuth.instance.signOut();registered=false;country=null;moderator=false;notifyListeners();}
 }

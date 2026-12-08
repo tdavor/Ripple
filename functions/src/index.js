@@ -53,7 +53,7 @@ export const sendDrift=callable(async r=>{
  const day=new Date().toISOString().slice(0,10), count=user.sendDay===day?(user.sendCount||0):0;
  if(count>=15||Date.now()-(user.lastSend?.toMillis()||0)<30000)fail('resource-exhausted','Please wait before sending another Drift.');
  t.update(userRef,{sendDay:day,sendCount:count+1,lastSend:server()});
- t.create(ref,{id:d,creatorId:u,creatorCountry:user.country,imageUrl:`gs://${bucket.name}/drifts/${d}.jpg`,emoji,createdAt:server(),status:'processing',available:false,randomKey:random(),views:0,reactions:0,forwards:0,countries:[user.country],visitedCountries:[],achievements:[],discoveryKeys:[],lastCountry:user.country,lastActivityAt:Date.now(),stranded:false,activatedAt:null,activeRunSince:null,activeAccumulatedMs:0,nextAgeAt:null,quest:questId?today:null,openReports:0,confirmedReports:0,holder:null});return {existing:false};});
+ t.create(ref,{id:d,creatorId:u,creatorCountry:user.country,imageUrl:`gs://${bucket.name}/drifts/${d}.jpg`,emoji,createdAt:server(),status:'processing',available:false,randomKey:random(),views:0,reactions:0,forwards:0,countries:[user.country],journeySchemaVersion:1,visitedCountries:[],achievements:[],discoveryKeys:[],lastCountry:user.country,lastActivityAt:Date.now(),stranded:false,activatedAt:null,activeRunSince:null,activeAccumulatedMs:0,nextAgeAt:null,quest:questId?today:null,openReports:0,confirmedReports:0,holder:null});return {existing:false};});
  if(reserve.existing)return {id:d,status:reserve.status};
  let image;
  try{image=await sharp(Buffer.from(encoded,'base64'),{limitInputPixels:24000000}).rotate().resize({width:1600,height:1600,fit:'inside',withoutEnlargement:true}).jpeg({quality:82}).toBuffer();if(image.length>2000000)throw Error('Large image');}catch{await ref.update({status:'blocked',imageUrl:null});fail('invalid-argument','Invalid image.');}
@@ -212,11 +212,11 @@ export const journeyMaintenance=onSchedule({region,schedule:'every 15 minutes',t
  const state=db.collection('Internal').doc('journeyV11'),cursor=await state.get();if(data(cursor)?.done)return;
  let q=drifts.orderBy('__name__').limit(50);if(data(cursor)?.after)q=q.startAfter(data(cursor).after);
  const page=await q.get();
- for(const doc of page.docs){const old=data(doc);if(old.lastActivityAt!=null)continue;
+ for(const doc of page.docs){const old=data(doc);if(old.journeySchemaVersion===1)continue;
  const [last,home]=await Promise.all([events.where('driftId','==',doc.id).where('action','in',['viewed','reacted','forwarded']).orderBy('timestamp','desc').limit(1).get(),events.where('driftId','==',doc.id).where('action','==','viewed').where('country','==',old.creatorCountry).limit(1).get()]);
- await db.runTransaction(async t=>{const current=await t.get(doc.ref),d=data(current);if(!d||d.lastActivityAt!=null)return;const creator=await t.get(users.doc(d.creatorId));const rec=last.empty?null:data(last.docs[0]),atLast=millis(rec?.timestamp)||millis(d.createdAt)||at,activeAt=millis(d.reviewedAt)||millis(d.createdAt)||at;
- const recipients=[...new Set([...(d.countries||[]).filter(c=>c!==d.creatorCountry),...(!home.empty?[d.creatorCountry]:[])])];
- const migrated={...d,visitedCountries:recipients,lastActivityAt:atLast,lastCountry:rec?.country||d.creatorCountry,activatedAt:d.status==='active'?activeAt:null,stranded:d.status==='active'&&at-atLast>=7*DAY};
- const {patch}=journeyProgress(migrated,{at});t.update(doc.ref,{...patch,...(migrated.stranded?pauseJourney(migrated,at):{}),lastActivityAt:atLast,lastCountry:migrated.lastCountry,activatedAt:migrated.activatedAt,stranded:migrated.stranded,...(migrated.stranded&&!d.holder?{available:false}: {})});if(creator.exists&&!data(creator).deleting&&recipients.length)t.update(creator.ref,{reachedCountries:FieldValue.arrayUnion(...recipients)});});}
+ await db.runTransaction(async t=>{const current=await t.get(doc.ref),d=data(current);if(!d||d.journeySchemaVersion===1)return;const creator=await t.get(users.doc(d.creatorId));const rec=last.empty?null:data(last.docs[0]),atLast=millis(d.lastActivityAt)||millis(rec?.timestamp)||millis(d.createdAt)||at,activeAt=millis(d.activatedAt)||millis(d.reviewedAt)||millis(d.createdAt)||at;
+ const recipients=[...new Set([...(d.visitedCountries||[]),...(d.countries||[]).filter(c=>c!==d.creatorCountry),...(!home.empty?[d.creatorCountry]:[])])];
+ const migrated={...d,visitedCountries:recipients,lastActivityAt:atLast,lastCountry:d.lastCountry||rec?.country||d.creatorCountry,activatedAt:d.status==='active'?activeAt:null,stranded:d.status==='active'&&at-atLast>=7*DAY};
+ const {patch}=journeyProgress(migrated,{at});t.update(doc.ref,{journeySchemaVersion:1,...patch,...(migrated.stranded?pauseJourney(migrated,at):{}),lastActivityAt:atLast,lastCountry:migrated.lastCountry,activatedAt:migrated.activatedAt,stranded:migrated.stranded,...(migrated.stranded&&!d.holder?{available:false}: {})});if(creator.exists&&!data(creator).deleting&&recipients.length)t.update(creator.ref,{reachedCountries:FieldValue.arrayUnion(...recipients)});});}
  await state.set({done:page.size<50,after:page.docs.at(-1)?.id||data(cursor)?.after||null});
 });

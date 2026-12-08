@@ -17,6 +17,7 @@ if 'android.permission.INTERNET' not in s: s=s.replace('<application','<uses-per
 if 'android.permission.POST_NOTIFICATIONS' not in s: s=s.replace('<application','<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application',1)
 # Camera is delegated to the installed camera app via image_picker (no direct camera permission).
 if 'firebase_analytics_collection_enabled' not in s:s=s.replace('</application>','    <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />\n    </application>')
+if 'firebase_messaging_auto_init_enabled' not in s:s=s.replace('</application>','    <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />\n    </application>')
 if 'android:allowBackup' not in s:s=s.replace('<application','<application android:allowBackup="false"',1)
 manifest.write_text(s)
 # Android 23 is required by the Firebase SDK family used here.
