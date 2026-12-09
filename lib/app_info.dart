@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'update_installer.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
@@ -37,16 +38,19 @@ Map<String,dynamic>? selectPublicRelease(List<dynamic> releases){
   if(match==null)continue;
   final version=List<int>.generate(4,(i)=>int.tryParse(match.group(i+1)!)??-1);
   if(version.any((x)=>x<0))continue;
-  final uploaded=<String>{};
+  final uploaded=<String,Map<String,dynamic>>{};
   for(final a in item['assets']){
    if(a is Map&&a['name'] is String&&a['state']=='uploaded'&&a['size'] is num&&a['size']>0){
-    uploaded.add(a['name'] as String);
+    final name=a['name'] as String;
+    if(requiredApks.contains(name)&&a['size'] is int&&a['size']<=150*1024*1024&&a['digest'] is String&&RegExp(r'^sha256:[a-f0-9]{64}$').hasMatch(a['digest'] as String)){
+     uploaded[name]={'name':name,'size':a['size'],'digest':a['digest']};
+    }
    }
   }
-  if(!uploaded.containsAll(requiredApks))continue;
+  if(!requiredApks.every(uploaded.containsKey))continue;
   bool newer=bestVersion==null;
   if(bestVersion!=null){for(var i=0;i<4;i++){if(version[i]!=bestVersion[i]){newer=version[i]>bestVersion[i];break;}}}
-  if(newer){bestVersion=version;best={'version':version,'tag':tag};}
+  if(newer){bestVersion=version;best={'version':version,'tag':tag,'assets':uploaded};}
  }
  return best;
 }
@@ -83,17 +87,18 @@ class UpdateChecker {
       if(r is Map&&r['version'] is List&&newerRelease(r['version'] as List)){
         final tag=r['tag'];
         if(tag is! String||!RegExp(r'^v\d+\.\d+\.\d+-appwrite-beta\.\d+$').hasMatch(tag))throw const RippleFailure('Invalid release');
-        final url='$repositoryUrl/releases/tag/$tag';
-        final open=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
-          title:const Text('Update available'),
-          content:Text('A newer Ripple beta is available: $tag.\n\nOpen GitHub to download the matching APK. No GitHub account is required. Install over the existing app to preserve your session.'),
-          actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Later')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Open GitHub'))]));
-        if(open==true&&context.mounted)await openExternal(context,url);
+        final version=r['version'] as List;
+        final device=await RippleUpdate.device();
+        if(!context.mounted)return;
+        final asset=selectUpdateAsset(object(r['assets']),device,appBuild);
+        if(asset==null)throw const RippleFailure('No compatible update package found.');
+        final args={'tag':tag,'name':asset['name'],'size':asset['size'],'digest':asset['digest'],'build':version[3],'version':version.take(3).join('.')};
+        await showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>UpdateInstallDialog(args:args,downloadImmediately:manual));
       }else if(manual){
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No newer beta available.')));
       }
-    }catch(_){
-      if(manual&&context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Release feed unavailable. Try again later.')));
+    }catch(e){
+      if(manual&&context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e is RippleFailure?e.message:'Update unavailable. Try again later.')));
     }finally{_busy=false;}
   }
 }

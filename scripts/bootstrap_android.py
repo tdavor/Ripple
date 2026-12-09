@@ -15,6 +15,7 @@ manifest=root/'android/app/src/main/AndroidManifest.xml'
 s=manifest.read_text().replace('android:label="ripple"','android:label="Ripple"')
 if 'android.permission.INTERNET' not in s: s=s.replace('<application','<uses-permission android:name="android.permission.INTERNET" />\n    <application',1)
 if 'android.permission.POST_NOTIFICATIONS' not in s: s=s.replace('<application','<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application',1)
+if 'android.permission.REQUEST_INSTALL_PACKAGES' not in s: s=s.replace('<application','<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application',1)
 # Camera is delegated to the installed camera app via image_picker (no direct camera permission).
 if 'android:allowBackup' not in s:s=s.replace('<application','<application android:allowBackup="false"',1)
 manifest.write_text(s)
@@ -70,5 +71,9 @@ res=root/'android/app/src/main/res';drawable=res/'drawable';drawable.mkdir(exist
 (drawable/'ripple_notification.xml').write_text('''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFF" android:pathData="M12,9a3,3 0,1 0,0,6a3,3 0,1 0,0,-6Z"/><path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="1.7" android:pathData="M12,4a8,8 0,1 0,0,16a8,8 0,1 0,0,-16Z"/></vector>''')
 s=manifest.read_text().replace('@mipmap/ic_launcher','@drawable/ripple_icon')
 if 'io.appwrite.flutter.push.notification_icon' not in s:s=s.replace('</application>','<meta-data android:name="io.appwrite.flutter.push.notification_icon" android:resource="@drawable/ripple_notification" />\n    </application>')
+if 'se.kutija.ripple.RippleUpdateFileProvider' not in s:
+    s=s.replace('</application>','<provider android:name="se.kutija.ripple.RippleUpdateFileProvider" android:authorities="${applicationId}.ripple_updates" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/ripple_update_paths" /></provider>\n    </application>')
+xml=res/'xml';xml.mkdir(exist_ok=True)
+(xml/'ripple_update_paths.xml').write_text('<paths xmlns:android="http://schemas.android.com/apk/res/android"><cache-path name="updates" path="ripple_updates/" /></paths>')
 manifest.write_text(s)
 print('Android scaffold ready. Run flutter pub get, then configure Appwrite project defines.')
