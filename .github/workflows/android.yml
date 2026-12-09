@@ -286,4 +286,59 @@ jobs:
           }
           $published = Invoke-RestMethod -Method Patch -Uri "$base/releases/$($release.id)" -Headers $headers -ContentType 'application/json' -Body '{"draft":false,"prerelease":true}'
           "APK release: $($published.html_url)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+- name: Retain last three local builds
+        if: success()
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'C:\RippleBuilds'
+          $current = [long]$env:GITHUB_RUN_NUMBER
+          $rootItem = Get-Item -LiteralPath $root
+          if (-not $rootItem.PSIsContainer -or ($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            Write-Warning 'Unsafe build root; skipping cleanup.'
+            exit 0
+          }
+          $expected = Join-Path $root "release-$current"
+          if ($env:RIPPLE_RELEASE_DIR -ne $expected -or -not (Test-Path -LiteralPath $expected -PathType Container)) {
+            Write-Warning 'Current successful build directory not confirmed; skipping cleanup.'
+            exit 0
+          }
+          # Only exact numbered directories, ordered numerically. Never delete
+          # a higher run number (e.g. a newer build already on disk).
+          $builds = @(Get-ChildItem -LiteralPath $root -Directory -Force | ForEach-Object {
+            if ($_.Name -match '^release-([1-9][0-9]{0,17})$' -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              $number = [long]$Matches[1]
+              if ($number -le $current) { [PSCustomObject]@{ Number = $number; Path = $_.FullName } }
+            }
+          } | Sort-Object Number -Descending)
+          if ($builds.Count -eq 0 -or $builds[0].Number -ne $current) {
+            Write-Warning 'Current build is not a normal directory; skipping cleanup.'
+            exit 0
+          }
+          $removed = 0
+          foreach ($old in @($builds | Select-Object -Skip 3)) {
+            try {
+              $item = Get-Item -LiteralPath $old.Path -Force
+              if ($item.Parent.FullName -ne $root -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                Write-Warning "Skipping unsafe path: $($old.Path)"
+                continue
+              }
+              # Do not recurse into junctions or symlinks, including nested ones.
+              $stack = New-Object 'System.Collections.Generic.Stack[string]'
+              $stack.Push($item.FullName)
+              $safe = $true
+              while ($stack.Count -gt 0 -and $safe) {
+                foreach ($entry in @(Get-ChildItem -LiteralPath ($stack.Pop()) -Force)) {
+                  if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { $safe = $false; break }
+                  if ($entry.PSIsContainer) { $stack.Push($entry.FullName) }
+                }
+              }
+              if (-not $safe) { Write-Warning "Skipping linked directory: $($old.Path)"; continue }
+              Remove-Item -LiteralPath $old.Path -Recurse -Force -ErrorAction Stop
+              Write-Host "Removed old local build: $($old.Path)"
+              $removed++
+            } catch {
+              Write-Warning "Local cleanup skipped $($old.Path): $($_.Exception.Message)"
+            }
+          }
+          "Local build retention: kept current and up to two previous numbered builds; removed $removed old directories. Newer runs, links, SDKs and GitHub releases untouched." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
