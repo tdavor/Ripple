@@ -1,9 +1,9 @@
 import sharp from 'sharp';
-import {ApiError,run,readOnly} from './engine.js';
+import {ApiError} from './engine.js';
 import {checkRelease} from './updates.js';
 import {localDecision} from './moderation.js';
-const db='/tablesdb/ripple/tables/beta_state/rows/state',files='/storage/buckets/ripple_photos/files';
-const MAX_STATE=262144;
+import {changeRecords} from './records.js';
+const files='/storage/buckets/ripple_photos/files';
 export default async ({req,res,error})=>{
  let stage='authentication';
  const endpoint=process.env.APPWRITE_FUNCTION_API_ENDPOINT,project=process.env.APPWRITE_FUNCTION_PROJECT_ID,key=req.headers['x-appwrite-key'],jwt=req.headers['x-appwrite-user-jwt'];
@@ -13,26 +13,7 @@ export default async ({req,res,error})=>{
   const r=await fetch(endpoint+path,{method,headers,body,redirect:'error',signal:AbortSignal.timeout(7000)});
   if(!r.ok){const info=await r.json().catch(()=>({}));const type=typeof info.type==='string'&&/^[a-z0-9_]{1,100}$/.test(info.type)?info.type:'unknown';error('Appwrite upstream: '+stage+' '+method+' HTTP '+r.status+' '+type);const e=new ApiError('Backend '+stage+' failed (HTTP '+r.status+', '+type+')',r.status);throw e;}if(r.status===204)return {};return binary?Buffer.from(await r.arrayBuffer()):r.json();
  };
- async function change(actor,action,args){
-  stage='read';
-  if(readOnly.has(action)){const row=await call(db);return run(JSON.parse(row.payload),actor,action,args);}
-  stage='transaction create';
-  const tx=await call('/tablesdb/transactions',{method:'POST',body:{}});
-  const path='/tablesdb/transactions/'+tx.$id;
-  try{
-   // Stage an increment before reading state, so concurrent writes conflict.
-   stage='transaction revision';
-   await call(db+'/revision/increment',{method:'PATCH',body:{value:1,transactionId:tx.$id}});
-   stage='transaction read';
-   const row=await call(db+'?transactionId='+encodeURIComponent(tx.$id));
-   const state=JSON.parse(row.payload),result=run(state,actor,action,args),payload=JSON.stringify(state);
-   if(Buffer.byteLength(payload)>MAX_STATE)throw new ApiError('Closed beta metadata limit reached',429);
-   stage='transaction write';
-   await call(db,{method:'PATCH',body:{data:{payload},transactionId:tx.$id}});
-   stage='transaction commit';
-   await call(path,{method:'PATCH',body:{commit:true}});return result;
-  }catch(e){await call(path,{method:'PATCH',body:{rollback:true}}).catch(()=>{});if(e.status===409)throw new ApiError('Another request is updating Ripple. Retry.',409);throw e;}
- }
+ const change=(actor,action,args)=>changeRecords(call,actor,action,args);
  try{
   if(!endpoint||!project||!key||!jwt)throw new ApiError('Sign in first',401);
   const account=await call('/account',{jwtOnly:true});if(account.$id!==req.headers['x-appwrite-user-id'])throw new ApiError('Invalid identity',403);

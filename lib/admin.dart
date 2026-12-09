@@ -92,8 +92,8 @@ class _ResourceScreenState extends State<ResourceScreen>{
  return ListView(padding:const EdgeInsets.all(20),children:[
  Text('Registered beta users: ${d['users']} / ${d['userLimit']}'),
  Text('Photo records: ${d['photos']} / ${d['photoLimit']}'),
- Text('Metadata: ${((r?['metadataBytes']??d['metadataBytes'])/1024).toStringAsFixed(1)} KiB / 256 KiB'),
- LinearProgressIndicator(value:((r?['metadataBytes']??d['metadataBytes'])/262144).clamp(0.0,1.0).toDouble()),
+ Text('Metadata: ${((r?['metadataBytes']??d['metadataBytes'])/1024).toStringAsFixed(1)} KiB / ${((r?['metadataLimit']??d['metadataLimit'])/1024).toStringAsFixed(0)} KiB'),
+ LinearProgressIndicator(value:((r?['metadataBytes']??d['metadataBytes'])/(r?['metadataLimit']??d['metadataLimit'])).clamp(0.0,1.0).toDouble()),
  Text('Files awaiting cleanup: ${d['garbage']}'),
  const SizedBox(height:20),
  if(s.connectionState!=ConnectionState.done)const LinearProgressIndicator(),

@@ -66,6 +66,10 @@ try{
  await column('mediumtext','payload');
  await column('integer','revision');
  await ensure(row,table+'/rows',{rowId:'state',data:{revision:0,payload:JSON.stringify({users:{},drifts:{},notices:{},garbage:[],deletedAccounts:[]})},permissions:[]},v=>typeof v.payload==='string'&&Number.isInteger(v.revision));
+ const records=db+'/tables/ripple_records';
+ await ensure(records,db+'/tables',{tableId:'ripple_records',name:'Ripple records',permissions:[],rowSecurity:false,enabled:true},v=>Array.isArray(v.$permissions)&&v.$permissions.length===0&&v.rowSecurity===false);
+ await ensure(records+'/columns/payload',records+'/columns/mediumtext',{key:'payload',required:true},v=>v.key==='payload'&&v.type==='mediumtext');
+ for(let i=0;i<60;i++){const c=await api(records+'/columns/payload');if(c.status==='available')break;if(['failed','stuck'].includes(c.status)||i===59)throw Error('Records column not ready');await sleep(2000);}
  await ensure(bucket,'/storage/buckets',{bucketId:'ripple_photos',name:'Ripple private photos',permissions:[],fileSecurity:false,enabled:true,maximumFileSize:180000,allowedFileExtensions:['jpg'],compression:'none',encryption:true,antivirus:true},v=>Array.isArray(v.$permissions)&&v.$permissions.length===0&&v.fileSecurity===false&&v.maximumFileSize===180000);
  const desired={functionId:'ripple-api',name:'Ripple API',runtime:'node-22',execute:['users'],entrypoint:'src/index.js',commands:'npm install --omit=dev',timeout:30,enabled:true,logging:false,scopes};
  const current=await ensure(fn,'/functions',desired,v=>Array.isArray(v.execute)&&v.execute.length===1&&v.execute[0]==='users'&&v.runtime==='node-22'&&!v.installationId);
