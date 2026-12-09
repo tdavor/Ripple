@@ -41,7 +41,7 @@ jobs:
           $sh = @{ Authorization = "Bearer $env:SOURCE_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
           $tag = $env:MANUAL_TAG
           if (-not $tag) {
-            $available = @(Invoke-RestMethod -Uri "$src/releases?per_page=100" -Headers $sh)
+            $available = Invoke-RestMethod -Uri "$src/releases?per_page=100" -Headers $sh
             $available = @($available | Where-Object { -not $_.draft -and $_.tag_name -match '^v\d+\.\d+\.\d+-appwrite-beta\.\d+$' })
             if ($env:GITHUB_EVENT_NAME -eq 'workflow_run') {
               $available = @($available | Where-Object { $_.tag_name.EndsWith(".$env:RUN_NUMBER") })
