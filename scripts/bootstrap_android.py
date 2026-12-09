@@ -37,8 +37,8 @@ for gradle in [root/'android/app/build.gradle.kts',root/'android/app/build.gradl
         # Compressed native libraries reduce download size. Android extracts them
         # on install; installed disk use can increase. Model bytes stay unchanged.
         if 'useLegacyPackaging' not in s:
-            setting = '\\n    packaging { jniLibs { useLegacyPackaging = true } }' if kotlin else '\\n    packagingOptions { jniLibs { useLegacyPackaging true } }'
-            s, count = re.subn(r'\\bandroid\\s*\\{', lambda m: m.group(0) + setting, s, count=1)
+            setting = '\n    packaging { jniLibs { useLegacyPackaging = true } }' if kotlin else '\n    packagingOptions { jniLibs { useLegacyPackaging true } }'
+            s, count = re.subn(r'\bandroid\s*\{', lambda m: m.group(0) + setting, s, count=1)
             if count != 1: sys.exit('Could not locate Android packaging block.')
         # Explicit R8 and resource shrinking for the optimized beta.
         if 'isMinifyEnabled' not in s and not re.search(r'\bminifyEnabled\b', s):
