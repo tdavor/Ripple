@@ -16,7 +16,7 @@ test('five distinct confirmed photos suspend account; raw reports never count',(
  let now=Date.now();
  for(const actor of [owner,recipient,mod])run(s,actor,'initializeUser',{country:'SE',accepted:true},now);
  for(let n=0;n<5;n++){
-  now+=31000;
+  now+=86400000;
   const {id}=run(s,owner,'reserveUpload',{requestId:n.toString(16).padStart(32,'0')},now);
   run(s,owner,'finishUpload',{driftId:id,success:true,decision:'active',score:5},now);
   assert.equal(run(s,recipient,'openIncoming',{},now).drift.id,id);

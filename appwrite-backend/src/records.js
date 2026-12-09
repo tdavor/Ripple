@@ -1,10 +1,10 @@
 import {createHash} from 'node:crypto';
-import {ApiError,run,readOnly} from './engine.js';
+import {ApiError,run,readOnly,LIMITS} from './engine.js';
 export const LEGACY='/tablesdb/ripple/tables/beta_state/rows/state';
 const BACKUP='/tablesdb/ripple/tables/beta_state/rows/backup-v1';
 export const RECORDS='/tablesdb/ripple/tables/ripple_records/rows';
-export const METADATA_LIMIT=2097152;
-const ROW_LIMIT=262144,MAX_ROWS=300,MAX_CHANGES=85;
+export const METADATA_LIMIT=LIMITS.metadataBytes;
+const ROW_LIMIT=262144,MAX_ROWS=1+LIMITS.users*2+LIMITS.photos,MAX_CHANGES=85,PAGE_SIZE=100;
 const collections=['users','drifts','notices'];
 export const recordId=(kind,id)=>kind==='meta'?'meta':kind[0]+createHash('sha256').update(kind+':'+id).digest('hex').slice(0,32);
 function packed(kind,id,value){return JSON.stringify({kind,id,value});}
@@ -50,13 +50,13 @@ async function readRecords(call,tx,actor,action,args){
   return new Map((await Promise.all(ids.map(id=>getRecord(call,id)))).filter(Boolean));
  }
  const result=new Map();let cursor;
- for(let page=0;page<4;page++){
-  const q=[{method:'limit',values:[100]},...(cursor?[{method:'cursorAfter',values:[cursor]}]:[])];
+ for(let page=0;page<Math.ceil(MAX_ROWS/PAGE_SIZE)+1;page++){
+  const q=[{method:'limit',values:[PAGE_SIZE]},...(cursor?[{method:'cursorAfter',values:[cursor]}]:[])];
   const response=await call(RECORDS+params(tx,q));
   if(!Array.isArray(response.rows))throw new Error('Invalid metadata page');
   for(const row of response.rows){if(result.has(row.$id)||typeof row.payload!=='string')throw new Error('Duplicate or invalid metadata row');result.set(row.$id,row.payload);}
   if(result.size>MAX_ROWS)throw new ApiError('Metadata capacity reached',429);
-  if(response.rows.length<100)return result;
+  if(response.rows.length<PAGE_SIZE)return result;
   cursor=response.rows.at(-1).$id;
  }
  throw new ApiError('Metadata capacity reached',429);

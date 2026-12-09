@@ -25,10 +25,19 @@ export default async ({req,res,error})=>{
    result=await change(actor,'adminDashboard',{});
    stage='storage usage';
    try{
-    const query=new URLSearchParams();query.append('queries[]',JSON.stringify({method:'limit',values:[100]}));
-    const page=await call(files+'?'+query.toString());
-    const list=Array.isArray(page.files)?page.files:[];
-    result={metadataBytes:result.metadataBytes,metadataLimit:result.metadataLimit,storageFiles:page.total,storageBytes:list.reduce((n,f)=>n+(Number.isFinite(f.sizeOriginal)?f.sizeOriginal:0),0),storageComplete:list.length===page.total&&list.every(f=>Number.isFinite(f.sizeOriginal))};
+    let cursor,storageBytes=0,seen=0,total=null,complete=true;
+    for(let n=0;n<11;n++){
+     const query=new URLSearchParams();query.append('queries[]',JSON.stringify({method:'limit',values:[100]}));
+     if(cursor)query.append('queries[]',JSON.stringify({method:'cursorAfter',values:[cursor]}));
+     const page=await call(files+'?'+query.toString());
+     if(total===null)total=page.total;else if(total!==page.total)complete=false;
+     const list=Array.isArray(page.files)?page.files:[];
+     seen+=list.length;
+     for(const f of list){if(Number.isFinite(f.sizeOriginal))storageBytes+=f.sizeOriginal;else complete=false;}
+     if(list.length<100||seen>=total)break;
+     cursor=list.at(-1).$id;
+    }
+    result={metadataBytes:result.metadataBytes,metadataLimit:result.metadataLimit,storageFiles:total,storageBytes,storageComplete:complete&&seen===total};
    }catch{result={metadataBytes:result.metadataBytes,metadataLimit:result.metadataLimit,storageFiles:null,storageBytes:null,storageComplete:false};}
   }else if(action==='checkUpdate'){
    result=await checkRelease(process.env.RIPPLE_GITHUB_READ_TOKEN);
