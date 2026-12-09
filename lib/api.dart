@@ -30,10 +30,14 @@ class RippleApi {
  }
  Future<Uint8List> image(String id)async=>base64Decode((await call('imageBytes',{'driftId':id}))['image'] as String);
  Future<Map<String,dynamic>> send(Uint8List bytes,String emoji,String key,{String? questId})async{
+  final policy=await call('aiPolicy');
+  final threshold=(policy['block'] as num)/100;
   final score=await PhotoModeration.score(bytes);
-   final safety=score==null?PhotoSafety.unavailable:PhotoModeration.classify(score);
-  if(safety==PhotoSafety.blocked)throw const RippleFailure('This photo may contain prohibited sexual or graphic content. Please choose another photo.');
-  if(safety==PhotoSafety.unavailable)throw const RippleFailure('Photo safety check unavailable. Please try again.');
+  if(score==null)throw const RippleFailure('Photo safety check unavailable. Please try again.');
+  if(score>=threshold){
+   try{await call('recordLocalBlock',{'score':score});}catch(_){}
+   throw const RippleFailure('This photo may contain prohibited sexual or graphic content. Please choose another photo.');
+  }
   return call('sendDrift',{'image':base64Encode(bytes),'emoji':emoji,'requestId':key,'localSafetyScore':score,if(questId!=null)'questId':questId});
  }
  Future<void> restore(String key)async{
@@ -47,8 +51,9 @@ class RippleApi {
  Future<void> log(String event)async{}
 }
 class Session extends ChangeNotifier {
- final api=RippleApi();bool loading=true,registered=false,moderator=false;String? country,error;
- Future<void> start()async{loading=true;error=null;notifyListeners();try{await api.connect();final r=await api.call('session');registered=r['registered']==true;country=r['country'] as String?;moderator=r['moderator']==true;}catch(e){error=errorText(e);}finally{loading=false;notifyListeners();}}
+ final api=RippleApi();bool loading=true,registered=false,moderator=false;String? country,error,userId;
+ Future<void> start()async{loading=true;error=null;notifyListeners();try{await api.connect();final r=await api.call('session');registered=r['registered']==true;country=r['country'] as String?;moderator=r['moderator']==true;userId=r['userId'] as String?;}catch(e){error=errorText(e);}finally{loading=false;notifyListeners();}}
+ Future<void> refreshRole()async{final r=await api.call('session');moderator=r['moderator']==true;userId=r['userId'] as String?;notifyListeners();}
  Future<void> restore(String key)async{
   await api.restore(key);
   await start();

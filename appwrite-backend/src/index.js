@@ -40,7 +40,16 @@ export default async ({req,res,error})=>{
   const {action,args={}}=req.bodyJson||{};if(typeof action!=='string'||!args||Array.isArray(args)||typeof args!=='object')throw new ApiError('Invalid request');
   if(['reserveUpload','finishUpload'].includes(action))throw new ApiError('Internal action',403);
   let result;
-  if(action==='checkUpdate'){
+  if(action==='adminResources'){
+   result=await change(actor,'adminDashboard',{});
+   stage='storage usage';
+   try{
+    const query=new URLSearchParams();query.append('queries[]',JSON.stringify({method:'limit',values:[100]}));
+    const page=await call(files+'?'+query.toString());
+    const list=Array.isArray(page.files)?page.files:[];
+    result={metadataBytes:result.metadataBytes,metadataLimit:result.metadataLimit,storageFiles:page.total,storageBytes:list.reduce((n,f)=>n+(Number.isFinite(f.sizeOriginal)?f.sizeOriginal:0),0),storageComplete:list.length===page.total&&list.every(f=>Number.isFinite(f.sizeOriginal))};
+   }catch{result={metadataBytes:result.metadataBytes,metadataLimit:result.metadataLimit,storageFiles:null,storageBytes:null,storageComplete:false};}
+  }else if(action==='checkUpdate'){
    result=await checkRelease(process.env.RIPPLE_GITHUB_READ_TOKEN);
   }else if(action==='restoreAccount'){
    const verified=await change(actor,action,args);
@@ -51,14 +60,14 @@ export default async ({req,res,error})=>{
    if(typeof token.$id!=='string'||typeof token.secret!=='string')throw new ApiError('Could not restore account',503);
    result={tokenId:token.$id,secret:token.secret};
   }else if(action==='sendDrift'){
-   const moderation=localDecision(args.localSafetyScore);
-   if(moderation.score===null)throw new ApiError('Update Ripple to run the local photo safety check',400);
-   if(moderation.decision==='blocked')throw new ApiError('Photo did not pass the local safety check',400);
+   if(localDecision(args.localSafetyScore).score===null)throw new ApiError('Update Ripple to run the local photo safety check',400);
    if(typeof args.image!=='string'||args.image.length>250000)throw new ApiError('Photo too large');
    let bytes;try{bytes=await sharp(Buffer.from(args.image,'base64'),{limitInputPixels:4000000}).rotate().resize({width:900,height:900,fit:'inside',withoutEnlargement:true}).jpeg({quality:70}).toBuffer();}catch{throw new ApiError('Invalid photo');}
    if(bytes.length>180000)throw new ApiError('Photo too large');
    const reserved=await change(actor,'reserveUpload',args);
    if(reserved.existing)return res.json({result:reserved});
+   if(reserved.rejected){await change(actor,'recordLocalBlock',{score:args.localSafetyScore}).catch(()=>{});throw new ApiError('Photo did not pass the current local safety policy',400);}
+   const moderation=localDecision(args.localSafetyScore,reserved.policy);
    try{const form=new FormData();form.append('fileId',reserved.id);form.append('file',new Blob([bytes],{type:'image/jpeg'}),reserved.id+'.jpg');await call(files,{method:'POST',body:form});}
    catch(e){await change(actor,'finishUpload',{driftId:reserved.id,success:false}).catch(()=>{});throw new ApiError('Photo upload failed',503);}
    result=await change(actor,'finishUpload',{driftId:reserved.id,success:true,...moderation});
