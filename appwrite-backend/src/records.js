@@ -41,10 +41,10 @@ function marker(row){const parsed=JSON.parse(row.payload);if(parsed.layout===2)r
 async function getRecord(call,id,tx){
  try{const row=await call(RECORDS+'/'+encode(id)+params(tx));return [id,row.payload];}catch(e){if(e.status===404&&id!=='meta')return null;throw e;}
 }
-const targeted=new Set(['session','aiPolicy','recoveryStatus','dailyChallenge','discoveries','imageBytes']);
+const targeted=new Set(['cleanupCandidates','session','aiPolicy','recoveryStatus','dailyChallenge','discoveries','imageBytes']);
 async function readRecords(call,tx,actor,action,args){
  if(!tx&&targeted.has(action)){
-  const ids=['meta',recordId('users',actor.id)];
+  const ids=action==='cleanupCandidates'?['meta']:['meta',recordId('users',actor.id)];
   if(['dailyChallenge','discoveries'].includes(action))ids.push(recordId('notices',actor.id));
   if(action==='imageBytes'&&typeof args.driftId==='string')ids.push(recordId('drifts',args.driftId));
   return new Map((await Promise.all(ids.map(id=>getRecord(call,id)))).filter(Boolean));
@@ -89,7 +89,7 @@ export async function changeRecords(call,actor,action,args){
   const old=layout?await readRecords(call,txId,actor,action,args):new Map();
   const state=layout?joinState(old):JSON.parse(root.payload);
   const result=run(state,actor,action,args);
-  const privacyChange=['deleteAccount','rotateRecoveryKey','disableRecoveryKey','adminFinalizeMigration'].includes(action);
+  const privacyChange=['deleteAccount','deleteMyDrift','rotateRecoveryKey','disableRecoveryKey','adminFinalizeMigration','reviewUpload','reviewReport'].includes(action);
   const next=splitState(state),changes=diffRows(old,next);
   if(!layout){
    // First write migrates the current live snapshot atomically. No old rows are

@@ -18,7 +18,7 @@ function addEvent(s,d,action,country,uid,at,emoji){
  d.events.push({action,country,uid,timestamp:at,...(emoji?{emoji}:{})});
  if(notices.length)(s.notices[d.creatorId]??=[]).push({id:randomUUID(),driftId:d.id,notices,createdAt:at,read:false});
 }
-function deleteDrift(s,d){d.status='deleted';d.holder=null;d.leaseUntil=0;if(!s.garbage.includes(d.id))s.garbage.push(d.id);}
+function deleteDrift(s,d){release(s,d);d.status='deleted';if(!s.garbage.includes(d.id))s.garbage.push(d.id);}
 function release(s,d){if(d.holder&&s.users[d.holder]?.activeDrift===d.id)s.users[d.holder].activeDrift=null;d.holder=null;d.leaseUntil=0;}
 function suspend(s,id,at,reason){
  const user=s.users[id];user.suspendedAt=at;user.suspensionReason=reason;
@@ -51,7 +51,11 @@ function reportHold(d){
 function age(s,at){for(const d of Object.values(s.drifts)){if(d.holder&&d.leaseUntil<=at)release(s,d);if(d.status==='active'&&isStranded(d,at)&&!d.stranded){Object.assign(d,pauseJourney(d,at));d.stranded=true;}if(d.status==='processing'&&at-d.createdAt>600000)deleteDrift(s,d);}}
 function page(items,after,limit){const i=after?items.findIndex(x=>x.id===after)+1:0;assert(!after||i>0,'Invalid cursor');return {items:items.slice(i,i+limit),next:items.length>i+limit?items[i+limit-1].id:null};}
 export function run(s,actor,action,a={},at=Date.now()){
- const u=actor.id,moderator=actor.moderator===true;assert(typeof u==='string'&&/^[a-zA-Z0-9_-]{1,36}$/.test(u),'Sign in first',401);const user=Object.hasOwn(s.users,u)?s.users[u]:null;assert(!s.deletedAccounts.includes(u),'Account deleted',403);
+ const u=actor.id,moderator=actor.moderator===true;
+ // Only the trusted HTTP adapter may dispatch these maintenance actions.
+ if(actor.internal===true&&action==='cleanupCandidates')return {ids:s.garbage.slice(0,8)};
+ if(actor.internal===true&&action==='cleanupAck'){assert(Array.isArray(a.ids)&&a.ids.length<=8,'Invalid cleanup acknowledgement');const ids=new Set(a.ids);s.garbage=s.garbage.filter(id=>!ids.has(id));return {ok:true};}
+ if(['cleanupCandidates','cleanupAck'].includes(action))throw new ApiError('Internal action',403);assert(typeof u==='string'&&/^[a-zA-Z0-9_-]{1,36}$/.test(u),'Sign in first',401);const user=Object.hasOwn(s.users,u)?s.users[u]:null;assert(!s.deletedAccounts.includes(u),'Account deleted',403);
  const d=s.drifts[a.driftId],mine=()=>own(s,u,a.driftId),admin=()=>assert(moderator&&!user?.suspendedAt,'Moderator only',403);
  if(action==='session')return {userId:u,registered:!!user,country:user?.country,moderator:moderator&&!user?.suspendedAt,suspended:!!user?.suspendedAt};
  if(action==='restoreAccount'){
@@ -76,7 +80,8 @@ export function run(s,actor,action,a={},at=Date.now()){
  assert(user,'Complete onboarding first',403);
  if(user.suspendedAt&&!['myDrifts','rippleTimeline','journey','journeyStats','recoveryStatus','rotateRecoveryKey','disableRecoveryKey','deleteMyDrift','deleteAccount','imageBytes'].includes(action))throw new ApiError('Account suspended after confirmed community rule violations',403);
  const available=(d,rescue=false)=>d.status==='active'&&d.creatorId!==u&&!d.holder&&!!d.stranded===rescue&&s.users[d.creatorId]&&!s.users[d.creatorId].suspendedAt&&!user.blocked.includes(d.creatorId)&&!s.users[d.creatorId].blocked.includes(u)&&!d.events.some(e=>e.uid===u&&e.action==='viewed');
- const claim=d=>{d.holder=u;d.leaseUntil=at+DAY;user.activeDrift=d.id;addEvent(s,d,'viewed',user.country,u,at);return publicDrift(d);};
+ const incoming=d=>({...publicDrift(d),myReaction:d.events.find(e=>e.uid===u&&e.action==='reacted')?.emoji||null});
+ const claim=d=>{d.holder=u;d.leaseUntil=at+DAY;user.activeDrift=d.id;addEvent(s,d,'viewed',user.country,u,at);return incoming(d);};
  switch(action){
  case 'aiPolicy':return policyFor(s);
  case 'adminFinalizeMigration':admin();return {ok:true};
@@ -123,11 +128,11 @@ export function run(s,actor,action,a={},at=Date.now()){
  case 'journeyStats':{const p=page(Object.values(s.drifts).filter(d=>d.creatorId===u&&!['processing','blocked'].includes(d.status)),a.after,100);return {items:p.items.map(d=>({...publicDrift(d),activeMs:activeSpan(d,at)})),next:p.next,received:user.received,rescued:user.rescued,countries:[...new Set(Object.values(s.drifts).filter(d=>d.creatorId===u).flatMap(d=>d.visitedCountries))]};}
  case 'discoveries':{const p=page([...(s.notices[u]||[])].reverse(),a.after,40);return {items:p.items,next:p.next,pushEnabled:false,unread:(s.notices[u]||[]).filter(n=>!n.read).length};}
  case 'readDiscoveries':{assert(Array.isArray(a.ids)&&a.ids.length<=40,'Invalid IDs');for(const n of s.notices[u]||[])if(a.ids.includes(n.id))n.read=true;return {ok:true};}
- case 'openIncoming':{age(s,at);const old=s.drifts[user.activeDrift];if(old?.holder===u&&old.status==='active'&&old.leaseUntil>at)return {drift:publicDrift(old)};user.activeDrift=null;const choices=Object.values(s.drifts).filter(d=>available(d));if(!choices.length)return {drift:null};user.received++;return {drift:claim(choices[randomInt(choices.length)])};}
+ case 'openIncoming':{age(s,at);const old=s.drifts[user.activeDrift];if(old?.holder===u&&old.status==='active'&&old.leaseUntil>at)return {drift:incoming(old)};user.activeDrift=null;const choices=Object.values(s.drifts).filter(d=>available(d));if(!choices.length)return {drift:null};user.received++;return {drift:claim(choices[randomInt(choices.length)])};}
  case 'findRescue':{age(s,at);const d=Object.values(s.drifts).find(d=>available(d,true)&&!(a.skip||[]).includes(d.id));return {rescue:!user.activeDrift&&d?{id:d.id,country:d.lastCountry||d.creatorCountry,days:Math.floor((at-d.lastActivityAt)/DAY)}:null,hasIncoming:!!user.activeDrift};}
  case 'rescueRipple':{age(s,at);assert(d&&!user.activeDrift&&available(d,true),'Ripple unavailable',409);claim(d);user.received++;user.rescued++;return {ok:true};}
  case 'imageBytes':{assert(d&&((d.creatorId===u&&['pending','active','hidden'].includes(d.status))||(d.status==='active'&&d.holder===u&&d.leaseUntil>at)||(moderator&&!user.suspendedAt&&['pending','active','hidden'].includes(d.status))),'Image unavailable',403);return {fileId:d.id};}
- case 'interact':{assert(d&&d.status==='active'&&d.holder===u&&user.activeDrift===d.id&&d.leaseUntil>at,'Ripple unavailable',409);assert(['reacted','forwarded','reported','blocked'].includes(a.action),'Invalid action');if(a.action==='reacted')assert(REACTIONS.includes(a.emoji),'Invalid reaction');if(a.action==='reported')assert(REASONS.includes(a.reason),'Invalid report');if(a.action==='reacted'||a.action==='forwarded'){addEvent(s,d,a.action,user.country,u,at,a.emoji);}if(a.action==='reported'){if(!d.reports.some(r=>r.reporter===u))d.reports.push({id:randomUUID(),reporter:u,reason:a.reason,status:'open'});if(reportHold(d))d.status='hidden';}if(a.action==='blocked'||a.block===true)if(!user.blocked.includes(d.creatorId))user.blocked.push(d.creatorId);release(s,d);return {ok:true};}
+ case 'interact':{assert(d&&d.status==='active'&&d.holder===u&&user.activeDrift===d.id&&d.leaseUntil>at,'Ripple unavailable',409);assert(['reacted','forwarded','skipped','reported','blocked'].includes(a.action),'Invalid action');if(a.action==='reacted'){assert(REACTIONS.includes(a.emoji),'Invalid reaction');const prior=d.events.find(e=>e.uid===u&&e.action==='reacted');if(!prior)addEvent(s,d,'reacted',user.country,u,at,a.emoji);return {ok:true,reaction:prior?.emoji||a.emoji};}if(a.action==='reported')assert(REASONS.includes(a.reason),'Invalid report');if(a.action==='forwarded'){addEvent(s,d,a.action,user.country,u,at);}if(a.action==='reported'){if(!d.reports.some(r=>r.reporter===u))d.reports.push({id:randomUUID(),reporter:u,reason:a.reason,status:'open'});if(reportHold(d))d.status='hidden';}if(a.action==='blocked'||a.block===true)if(!user.blocked.includes(d.creatorId))user.blocked.push(d.creatorId);release(s,d);return {ok:true};}
  case 'moderationQueue':admin();return {items:Object.values(s.drifts).filter(d=>!['deleted','blocked','processing'].includes(d.status)&&!d.suspensionHold&&(['pending','hidden'].includes(d.status)||d.reports.some(r=>r.status==='open'))).map(d=>({...publicDrift(d),moderation:d.moderation,review:d.adminRescan||null,openReports:d.reports.filter(r=>r.status==='open').length}))};
  case 'reviewUpload':admin();assert(d&&d.status==='pending'&&typeof a.approve==='boolean'&&!s.users[d.creatorId]?.suspendedAt,'Not pending');if(a.approve){Object.assign(d,{status:'active',activatedAt:at,lastActivityAt:at,activeRunSince:at});}else{confirmViolation(s,d,at,'Moderator rejected upload');d.status='blocked';}return {ok:true};
  case 'listReports':admin();assert(d,'Ripple unavailable');return {reports:d.reports.filter(r=>r.status==='open').map(({id,reason})=>({id,reason}))};
@@ -150,4 +155,4 @@ export function run(s,actor,action,a={},at=Date.now()){
  default:throw new ApiError('Unsupported action',404);
  }
 }
-export const readOnly=new Set(['session','aiPolicy','adminDashboard','adminUsers','adminPhotos','recoveryStatus','myDrifts','rippleTimeline','journey','dailyChallenge','journeyStats','discoveries','imageBytes','moderationQueue','listReports']);
+export const readOnly=new Set(['cleanupCandidates','session','aiPolicy','adminDashboard','adminUsers','adminPhotos','recoveryStatus','myDrifts','rippleTimeline','journey','dailyChallenge','journeyStats','discoveries','imageBytes','moderationQueue','listReports']);
