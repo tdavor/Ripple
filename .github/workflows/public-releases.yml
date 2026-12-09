@@ -40,15 +40,18 @@ jobs:
           $dst = 'https://api.github.com/repos/tdavor/Ripple-Releases'
           $sh = @{ Authorization = "Bearer $env:SOURCE_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
           $tag = $env:MANUAL_TAG
+          if (-not $tag -and $env:GITHUB_EVENT_NAME -eq 'push') { $tag = 'v1.5.3-appwrite-beta.49' }
           if (-not $tag) {
-            $available = Invoke-RestMethod -Uri "$src/releases?per_page=100" -Headers $sh
+            $response = Invoke-RestMethod -Uri "$src/releases?per_page=100" -Headers $sh
+            $available = @($response | ForEach-Object { $_ })
             $available = @($available | Where-Object { -not $_.draft -and $_.tag_name -match '^v\d+\.\d+\.\d+-appwrite-beta\.\d+$' })
             if ($env:GITHUB_EVENT_NAME -eq 'workflow_run') {
               $available = @($available | Where-Object { $_.tag_name.EndsWith(".$env:RUN_NUMBER") })
             }
             $tag = ($available | Sort-Object published_at -Descending | Select-Object -First 1).tag_name
           }
-          if (-not $tag) { Write-Host 'No private APK release for this build; nothing to mirror.'; exit 0 }
+          if (-not $tag) { throw 'No matching private release found. Use manual dispatch with the exact release tag.' }
+          Write-Host "Mirroring $tag"
           if ($tag -notmatch '^v\d+\.\d+\.\d+-appwrite-beta\.\d+$') { throw 'Invalid release tag' }
           if ([string]::IsNullOrWhiteSpace($env:DEST_TOKEN)) { throw 'RIPPLE_RELEASE_TOKEN is missing. Configure Contents: read and write for Ripple-Releases.' }
           $dh = @{ Authorization = "Bearer $env:DEST_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
