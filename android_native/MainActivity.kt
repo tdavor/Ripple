@@ -15,10 +15,12 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private var detector: OrtSession? = null
+    private var updateInstaller: RippleUpdateInstaller? = null
     private val env by lazy { OrtEnvironment.getEnvironment() }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        updateInstaller = RippleUpdateInstaller(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "se.kutija.ripple/image_safety")
             .setMethodCallHandler { call, result ->
                 if (call.method != "scan") { result.notImplemented(); return@setMethodCallHandler }
@@ -87,6 +89,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        updateInstaller?.close()
         worker.execute { detector?.close(); detector = null }
         worker.shutdown()
         super.onDestroy()
