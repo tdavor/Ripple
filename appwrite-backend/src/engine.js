@@ -82,7 +82,7 @@ export function run(s,actor,action,a={},at=Date.now()){
  case 'finishUpload':{
  const d=mine();assert(d.status==='processing','Upload no longer pending');
  const decision=a.success&&['active','pending','blocked'].includes(a.decision)?a.decision:a.success?'pending':'blocked';
- d.status=decision;d.moderation={source:'server',confidence:Number.isFinite(a.score)?a.score:null};
+ d.status=decision;d.moderation={source:'server',confidence:Number.isFinite(a.score)?a.score:null,reason:typeof a.reason==='string'&&/^[a-zA-Z0-9_:]{1,100}$/.test(a.reason)?a.reason:'unknown',runtime:'wasm'};
  if(decision==='active')Object.assign(d,{activatedAt:at,lastActivityAt:at,activeRunSince:at});
  if(decision==='blocked'&&!s.garbage.includes(d.id))s.garbage.push(d.id);
  return {id:d.id,status:d.status};}
@@ -98,6 +98,7 @@ export function run(s,actor,action,a={},at=Date.now()){
  case 'rescueRipple':{age(s,at);assert(d&&!user.activeDrift&&available(d,true),'Ripple unavailable',409);claim(d);user.received++;user.rescued++;return {ok:true};}
  case 'imageBytes':{assert(d&&((d.creatorId===u&&['pending','active','hidden'].includes(d.status))||(d.status==='active'&&d.holder===u&&d.leaseUntil>at)||(moderator&&!user.suspendedAt&&['pending','active','hidden'].includes(d.status))),'Image unavailable',403);return {fileId:d.id};}
  case 'interact':{assert(d&&d.status==='active'&&d.holder===u&&user.activeDrift===d.id&&d.leaseUntil>at,'Ripple unavailable',409);assert(['reacted','forwarded','reported','blocked'].includes(a.action),'Invalid action');if(a.action==='reacted')assert(REACTIONS.includes(a.emoji),'Invalid reaction');if(a.action==='reported')assert(REASONS.includes(a.reason),'Invalid report');if(a.action==='reacted'||a.action==='forwarded'){addEvent(s,d,a.action,user.country,u,at,a.emoji);}if(a.action==='reported'){if(!d.reports.some(r=>r.reporter===u))d.reports.push({id:randomUUID(),reporter:u,reason:a.reason,status:'open'});if(reportHold(d))d.status='hidden';}if(a.action==='blocked'||a.block===true)if(!user.blocked.includes(d.creatorId))user.blocked.push(d.creatorId);release(s,d);return {ok:true};}
+ case 'moderationHealth':admin();return {ok:true};
  case 'moderationQueue':admin();return {items:Object.values(s.drifts).filter(d=>!['deleted','blocked','processing'].includes(d.status)&&!d.suspensionHold&&(['pending','hidden'].includes(d.status)||d.reports.some(r=>r.status==='open'))).map(d=>({...publicDrift(d),moderation:d.moderation,openReports:d.reports.filter(r=>r.status==='open').length}))};
  case 'reviewUpload':admin();assert(d&&d.status==='pending'&&typeof a.approve==='boolean'&&!s.users[d.creatorId]?.suspendedAt,'Not pending');if(a.approve){Object.assign(d,{status:'active',activatedAt:at,lastActivityAt:at,activeRunSince:at});}else{confirmViolation(s,d,at);d.status='blocked';}return {ok:true};
  case 'listReports':admin();assert(d,'Ripple unavailable');return {reports:d.reports.filter(r=>r.status==='open').map(({id,reason})=>({id,reason}))};
@@ -120,4 +121,4 @@ export function run(s,actor,action,a={},at=Date.now()){
  default:throw new ApiError('Unsupported action',404);
  }
 }
-export const readOnly=new Set(['session','recoveryStatus','myDrifts','rippleTimeline','journey','dailyChallenge','journeyStats','discoveries','imageBytes','moderationQueue','listReports']);
+export const readOnly=new Set(['session','moderationHealth','recoveryStatus','myDrifts','rippleTimeline','journey','dailyChallenge','journeyStats','discoveries','imageBytes','moderationQueue','listReports']);

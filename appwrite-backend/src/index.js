@@ -40,7 +40,11 @@ export default async ({req,res,error})=>{
   const {action,args={}}=req.bodyJson||{};if(typeof action!=='string'||!args||Array.isArray(args)||typeof args!=='object')throw new ApiError('Invalid request');
   if(['reserveUpload','finishUpload'].includes(action))throw new ApiError('Internal action',403);
   let result;
-  if(action==='checkUpdate'){
+  if(action==='moderationHealth'){
+   await change(actor,action,args);
+   const start=Date.now();const testImage=await sharp({create:{width:320,height:240,channels:3,background:{r:35,g:100,b:150}}}).jpeg().toBuffer();
+   result={runtime:'wasm',...(await scanPhoto(testImage)),elapsedMs:Date.now()-start};
+  }else if(action==='checkUpdate'){
    result=await checkRelease(process.env.RIPPLE_GITHUB_READ_TOKEN);
   }else if(action==='restoreAccount'){
    const verified=await change(actor,action,args);
