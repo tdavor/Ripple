@@ -1,5 +1,8 @@
 name: Publish Ripple APKs to public Releases
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/public-releases.yml']
   workflow_run:
     workflows: ["Ripple Android - Appwrite Windows"]
     types: [completed]
@@ -17,68 +20,89 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.repository == 'tdavor/Ripple' && github.event.repository.private == true && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == 'tdavor/Ripple')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      SOURCE_REPO: tdavor/Ripple
-      DEST_REPO: tdavor/Ripple-Releases
+    if: github.repository == 'tdavor/Ripple' && github.event.repository.private == true && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == 'tdavor/Ripple')
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
     steps:
-      - name: Locate complete private release and download only verified APKs
-        id: source
+      - name: Mirror verified APKs only
         env:
-          GH_TOKEN: ${{ github.token }}
+          SOURCE_TOKEN: ${{ github.token }}
+          DEST_TOKEN: ${{ secrets.RIPPLE_RELEASE_TOKEN }}
           MANUAL_TAG: ${{ inputs.tag }}
           RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
-        shell: bash
         run: |
-          set -euo pipefail
-          if [[ -n "$MANUAL_TAG" ]]; then
-            tag="$MANUAL_TAG"
-          else
-            tag=$(gh release list --repo "$SOURCE_REPO" --limit 100 --json tagName,isDraft | jq -r --arg suffix ".$RUN_NUMBER" '[.[] | select(.isDraft == false and (.tagName | endswith($suffix)))] | .[0].tagName // empty')
-          fi
-          if [[ -z "$tag" ]]; then
-            echo "No private APK release for this build; nothing to mirror."
-            exit 0
-          fi
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-appwrite-beta\.[0-9]+$ ]]
-          assets=(Ripple-arm64-v8a.apk Ripple-armeabi-v7a.apk Ripple-x86_64.apk Ripple-universal.apk)
-          info=$(gh release view "$tag" --repo "$SOURCE_REPO" --json isDraft,assets)
-          [[ $(jq -r '.isDraft' <<<"$info") == false ]]
-          mkdir -p "$RUNNER_TEMP/ripple-apks"
-          for name in "${assets[@]}"; do
-            expected=$(jq -er --arg name "$name" '.assets[] | select(.name == $name and .state == "uploaded" and .size > 0) | .size' <<<"$info")
-            gh release download "$tag" --repo "$SOURCE_REPO" --pattern "$name" --dir "$RUNNER_TEMP/ripple-apks"
-            [[ $(stat -c %s "$RUNNER_TEMP/ripple-apks/$name") == "$expected" ]]
-          done
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - name: Mirror only APKs into public repository
-        if: steps.source.outputs.tag != ''
-        env:
-          GH_TOKEN: ${{ secrets.RIPPLE_RELEASE_TOKEN }}
-          TAG: ${{ steps.source.outputs.tag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -z "$GH_TOKEN" ]]; then
-            echo "::warning::RIPPLE_RELEASE_TOKEN is not configured in the private repository. Public publication skipped."
-            exit 0
-          fi
-          [[ $(gh api "repos/$DEST_REPO" --jq .private) == false ]]
-          assets=(Ripple-arm64-v8a.apk Ripple-armeabi-v7a.apk Ripple-x86_64.apk Ripple-universal.apk)
-          cd "$RUNNER_TEMP/ripple-apks"
-          if gh release view "$TAG" --repo "$DEST_REPO" >/dev/null 2>&1; then
-            echo "Public release already exists; refusing to overwrite. Verify its assets manually."
-            exit 1
-          fi
-          gh release create "$TAG" "${assets[@]}" --repo "$DEST_REPO" --target main --draft --prerelease --title "Ripple $TAG" --notes "Limited beta. Download ARM64 for most modern Android phones or Universal if unsure. Install over the previous version to preserve your account. AI photo screening is on-device. Use non-sensitive test photos; beta capacity is limited."
-          info=$(gh release view "$TAG" --repo "$DEST_REPO" --json isDraft,assets)
-          [[ $(jq -r '.isDraft' <<<"$info") == true ]]
-          for name in "${assets[@]}"; do
-            size=$(jq -er --arg name "$name" '.assets[] | select(.name == $name and .state == "uploaded") | .size' <<<"$info")
-            [[ "$size" == "$(stat -c %s "$name")" ]]
-          done
-          [[ $(jq '.assets | length' <<<"$info") == 4 ]]
-          gh release edit "$TAG" --repo "$DEST_REPO" --draft=false --prerelease
-          echo "Public APKs: https://github.com/$DEST_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+          $ErrorActionPreference = 'Stop'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+          $src = 'https://api.github.com/repos/tdavor/Ripple'
+          $dst = 'https://api.github.com/repos/tdavor/Ripple-Releases'
+          $sh = @{ Authorization = "Bearer $env:SOURCE_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+          $tag = $env:MANUAL_TAG
+          if (-not $tag) {
+            $available = @(Invoke-RestMethod -Uri "$src/releases?per_page=100" -Headers $sh)
+            $available = @($available | Where-Object { -not $_.draft -and $_.tag_name -match '^v\d+\.\d+\.\d+-appwrite-beta\.\d+$' })
+            if ($env:GITHUB_EVENT_NAME -eq 'workflow_run') {
+              $available = @($available | Where-Object { $_.tag_name.EndsWith(".$env:RUN_NUMBER") })
+            }
+            $tag = ($available | Sort-Object published_at -Descending | Select-Object -First 1).tag_name
+          }
+          if (-not $tag) { Write-Host 'No private APK release for this build; nothing to mirror.'; exit 0 }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+-appwrite-beta\.\d+$') { throw 'Invalid release tag' }
+          if ([string]::IsNullOrWhiteSpace($env:DEST_TOKEN)) { throw 'RIPPLE_RELEASE_TOKEN is missing. Configure Contents: read and write for Ripple-Releases.' }
+          $dh = @{ Authorization = "Bearer $env:DEST_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+          if ((Invoke-RestMethod -Uri $dst -Headers $dh).private -ne $false) { throw 'Destination is not public' }
+          $source = Invoke-RestMethod -Uri "$src/releases/tags/$tag" -Headers $sh
+          if ($source.draft) { throw 'Private release is still draft' }
+          $names = @('Ripple-arm64-v8a.apk','Ripple-armeabi-v7a.apk','Ripple-x86_64.apk','Ripple-universal.apk')
+          $dir = Join-Path $env:RUNNER_TEMP ("ripple-mirror-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          try {
+            $verified = @{}
+            foreach ($name in $names) {
+              $matches = @($source.assets | Where-Object { $_.name -eq $name -and $_.state -eq 'uploaded' -and $_.size -gt 0 })
+              if ($matches.Count -ne 1) { throw "Missing or duplicate private APK: $name" }
+              $asset = $matches[0]
+              $file = Join-Path $dir $name
+              & curl.exe --fail --silent --show-error --location --retry 2 -H "Authorization: Bearer $env:SOURCE_TOKEN" -H "Accept: application/octet-stream" -H "X-GitHub-Api-Version: 2022-11-28" "$src/releases/assets/$($asset.id)" --output "$file"
+              if ($LASTEXITCODE -ne 0) { throw "Download failed: $name" }
+              if ((Get-Item -LiteralPath $file).Length -ne [long]$asset.size) { throw "Private APK size mismatch: $name" }
+              $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($asset.digest -and $asset.digest -ne "sha256:$hash") { throw "Private APK digest mismatch: $name" }
+              $verified[$name] = @{ file = $file; size = [long]$asset.size; digest = "sha256:$hash" }
+            }
+            $release = $null
+            try { $release = Invoke-RestMethod -Uri "$dst/releases/tags/$tag" -Headers $dh }
+            catch { if ([int]$_.Exception.Response.StatusCode -ne 404) { throw } }
+            if (-not $release) {
+              $body = @{ tag_name=$tag; target_commitish='main'; name="Ripple $tag"; draft=$true; prerelease=$true; body='Limited beta. Download ARM64 for most Android phones, Universal if unsure. Install over the previous version to preserve your account. AI photo screening is on-device.' } | ConvertTo-Json -Compress
+              $release = Invoke-RestMethod -Uri "$dst/releases" -Method Post -Headers $dh -ContentType 'application/json' -Body $body
+            }
+            if (@($release.assets | Where-Object { $_.name -notin $names }).Count) { throw 'Unexpected public asset; refusing to publish or overwrite' }
+            foreach ($name in $names) {
+              $local = $verified[$name]
+              $existing = @($release.assets | Where-Object { $_.name -eq $name })
+              if ($existing.Count -gt 1) { throw "Duplicate public asset: $name" }
+              if ($existing.Count -eq 1) {
+                if ($existing[0].state -ne 'uploaded' -or [long]$existing[0].size -ne $local.size -or ($existing[0].digest -and $existing[0].digest -ne $local.digest)) { throw "Public asset mismatch; refusing to overwrite: $name" }
+                continue
+              }
+              if (-not $release.draft) { throw 'Incomplete published release; manual review required' }
+              $upload = $release.upload_url.Split('{')[0]
+              $asset = Invoke-RestMethod -Method Post -Uri ($upload + '?name=' + $name) -Headers $dh -ContentType 'application/vnd.android.package-archive' -InFile $local.file
+              if ($asset.state -ne 'uploaded' -or [long]$asset.size -ne $local.size -or ($asset.digest -and $asset.digest -ne $local.digest)) { throw "Public upload verification failed: $name" }
+            }
+            $info = Invoke-RestMethod -Uri "$dst/releases/$($release.id)" -Headers $dh
+            if (@($info.assets).Count -ne 4) { throw 'Public release must contain exactly four APKs' }
+            foreach ($name in $names) {
+              $asset = @($info.assets | Where-Object { $_.name -eq $name -and $_.state -eq 'uploaded' })
+              if ($asset.Count -ne 1 -or [long]$asset[0].size -ne $verified[$name].size -or ($asset[0].digest -and $asset[0].digest -ne $verified[$name].digest)) { throw "Final verification failed: $name" }
+            }
+            if ($info.draft) { $info = Invoke-RestMethod -Method Patch -Uri "$dst/releases/$($release.id)" -Headers $dh -ContentType 'application/json' -Body '{"draft":false,"prerelease":true}' }
+            if ($info.draft) { throw 'Public release remains draft' }
+            "Public APKs: $($info.html_url)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            Write-Host "Public APKs: $($info.html_url)"
+          } finally {
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+          }

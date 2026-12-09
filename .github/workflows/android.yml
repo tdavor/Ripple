@@ -4,6 +4,8 @@ on:
     branches:
       - main
       - 'feature/**'
+    paths-ignore:
+      - '.github/workflows/public-releases.yml'
   workflow_dispatch:
 permissions:
   contents: read
