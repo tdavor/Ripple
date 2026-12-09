@@ -3,6 +3,7 @@ import {ApiError} from './engine.js';
 import {checkRelease} from './updates.js';
 import {localDecision} from './moderation.js';
 import {changeRecords} from './records.js';
+import {drainGarbage} from './cleanup.js';
 const files='/storage/buckets/ripple_photos/files';
 export default async ({req,res,error})=>{
  let stage='authentication';
@@ -19,7 +20,7 @@ export default async ({req,res,error})=>{
   const account=await call('/account',{jwtOnly:true});if(account.$id!==req.headers['x-appwrite-user-id'])throw new ApiError('Invalid identity',403);
   const actor={id:account.$id,moderator:(account.labels||[]).includes('ripplemoderator')};
   const {action,args={}}=req.bodyJson||{};if(typeof action!=='string'||!args||Array.isArray(args)||typeof args!=='object')throw new ApiError('Invalid request');
-  if(['reserveUpload','finishUpload'].includes(action))throw new ApiError('Internal action',403);
+  if(['reserveUpload','finishUpload','cleanupCandidates','cleanupAck'].includes(action))throw new ApiError('Internal action',403);
   let result;
   if(action==='adminResources'){
    result=await change(actor,'adminDashboard',{});
@@ -63,7 +64,11 @@ export default async ({req,res,error})=>{
    result=await change(actor,'finishUpload',{driftId:reserved.id,success:true,...moderation});
   }else if(action==='imageBytes'){const {fileId}=await change(actor,action,args);const bytes=await call(files+'/'+fileId+'/download',{binary:true});result={image:bytes.toString('base64')};}
   else {result=await change(actor,action,args);if(action==='deleteAccount'){await call('/users/'+actor.id+'/sessions',{method:'DELETE'}).catch(()=>{});}}
-  // Data deletion is logically immediate. Physical file cleanup is a separate maintenance step.
+  // Committed tombstones are the sole source of truth for physical deletion.
+  // Failed/timeout deletes stay queued; a missing file is already deleted.
+  if(['session','openIncoming','findRescue','deleteMyDrift','deleteAccount','reviewUpload','reviewReport','adminSetSuspension','sendDrift','adminResources'].includes(action)){
+   try{stage='storage cleanup';await drainGarbage(call,change,{...actor,internal:true});}catch{error('Ripple storage cleanup deferred; queued IDs remain for retry');}
+  }
   return res.json({result},200,{'cache-control':'no-store'});
  }catch(e){error('Ripple request failed: '+(e.status||500));return res.json({error:e instanceof ApiError?e.message:'Service unavailable'},e instanceof ApiError?e.status:500);}
 };
