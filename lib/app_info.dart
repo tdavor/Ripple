@@ -4,11 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
-const appVersion='1.5.4';
+const appVersion='1.5.5';
 const appBuild=int.fromEnvironment('RIPPLE_BUILD_NUMBER',defaultValue:6);
 const donationUrl='https://buymeacoffee.com/wjkrddbhyx';
-const repositoryUrl='https://github.com/tdavor/Ripple-Releases';
-const publicReleaseApi='https://api.github.com/repos/tdavor/Ripple-Releases/releases?per_page=30';
+const repositoryUrl='https://github.com/tdavor/Ripple';
+const publicReleaseApi='https://api.github.com/repos/tdavor/Ripple/releases?per_page=30';
 
 Future<void> openExternal(BuildContext context,String url) async {
   try {
