@@ -56,15 +56,17 @@ export function run(s,actor,action,a={},at=Date.now()){
  if(actor.internal===true&&action==='cleanupCandidates')return {ids:s.garbage.slice(0,8)};
  if(actor.internal===true&&action==='cleanupAck'){
   assert(Array.isArray(a.ids)&&a.ids.length<=8,'Invalid cleanup acknowledgement');const ids=new Set(a.ids.filter(id=>s.garbage.includes(id)));
-  for(const id of ids){const d=s.drifts[id];if(d&&['deleted','blocked'].includes(d.status)){
-   if(d.violationRecorded){d.storageDeletedAt=at;continue;}
-   release(s,d);delete s.drifts[id];const notices=s.notices[d.creatorId];if(notices)s.notices[d.creatorId]=notices.filter(n=>n.driftId!==id);
-  }}
+  const recent=s.recentCleanup??={};
+  for(const id of ids){recent[id]=at;const d=s.drifts[id];if(d&&['deleted','blocked'].includes(d.status))d.storageDeletedAt=at;}
   s.garbage=s.garbage.filter(id=>!ids.has(id));return {ok:true};
  }
  if(actor.internal===true&&action==='maintenanceTick'){
+  const recent=s.recentCleanup??={};for(const [id,t] of Object.entries(recent))if(t<=at-3600000)delete recent[id];
   let changed=0;for(const d of Object.values(s.drifts)){
    if(changed>=10)break;let dirty=false;
+   if(['deleted','blocked'].includes(d.status)&&!d.violationRecorded&&d.storageDeletedAt&&d.storageDeletedAt<=at-3600000&&!s.garbage.includes(d.id)){
+    release(s,d);delete s.drifts[d.id];const notices=s.notices[d.creatorId];if(notices)s.notices[d.creatorId]=notices.filter(n=>n.driftId!==d.id);changed++;continue;
+   }
    if(d.holder&&d.leaseUntil<=at){release(s,d);dirty=true;}
    if(d.status==='active'&&isStranded(d,at)&&!d.stranded){Object.assign(d,pauseJourney(d,at));d.stranded=true;dirty=true;}
    if(d.status==='processing'&&at-d.createdAt>600000){deleteDrift(s,d);dirty=true;}
@@ -73,8 +75,8 @@ export function run(s,actor,action,a={},at=Date.now()){
   }return {changed,offset:Number.isSafeInteger(s.maintenanceOffset)?s.maintenanceOffset:0};
  }
  if(actor.internal===true&&action==='maintenanceOrphanQueue'){
-  assert(Array.isArray(a.ids)&&a.ids.length<=20&&Number.isInteger(a.offset)&&a.offset>=0&&a.offset<=100000,'Invalid maintenance scan');
-  let queued=0;for(const id of a.ids){if(typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id))continue;const d=s.drifts[id];if(d&&!['deleted','blocked'].includes(d.status))continue;if(!s.garbage.includes(id)){s.garbage.push(id);queued++;}}
+  assert(Array.isArray(a.ids)&&a.ids.length<=100&&Number.isInteger(a.offset)&&a.offset>=0&&a.offset<=100000,'Invalid maintenance scan');
+  let queued=0;for(const id of a.ids){if(queued>=20)break;if(typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id))continue;const d=s.drifts[id];if(d&&!['deleted','blocked'].includes(d.status))continue;if(!s.garbage.includes(id)){s.garbage.push(id);queued++;}}
   s.maintenanceOffset=a.offset;return {queued};
  }
  if(['cleanupCandidates','cleanupAck','maintenanceTick','maintenanceOrphanQueue'].includes(action))throw new ApiError('Internal action',403);assert(typeof u==='string'&&/^[a-zA-Z0-9_-]{1,36}$/.test(u),'Sign in first',401);const user=Object.hasOwn(s.users,u)?s.users[u]:null;assert(!s.deletedAccounts.includes(u),'Account deleted',403);
@@ -135,7 +137,7 @@ export function run(s,actor,action,a={},at=Date.now()){
   return {key:key.match(/.{8}/g).join('-')};
  }
  case 'disableRecoveryKey':delete user.recoveryHash;delete user.recoveryRotatedAt;return {ok:true};
- case 'reserveUpload':{assert(/^[a-f0-9]{32}$/.test(a.requestId)&&(!a.emoji||EMOJIS.includes(a.emoji)),'Invalid photo');const id=fileId(u,a.requestId);if(s.drifts[id])return {id,status:s.drifts[id].status,existing:true};assert(!s.garbage.includes(id),'Previous upload is being removed; retry with a new request ID',409);if(Object.hasOwn(a,'localSafetyScore')){const moderation=localDecision(a.localSafetyScore,policyFor(s));assert(moderation.score!==null,'Invalid AI score');if(moderation.decision==='blocked')return {id,status:'blocked',existing:false,rejected:true};}const day=new Date(at).toISOString().slice(0,10),count=user.sendDay===day?user.sendCount:0;assert(count<LIMITS.dailyUploads,'Daily limit reached: 3 photos per UTC day',429);assert(at-user.lastSend>=LIMITS.intervalMs,'Wait 30 seconds between photos',429);assert(Object.keys(s.drifts).length<LIMITS.photos,'Beta photo record limit reached',429);const quest=dailyQuest(at);assert(!a.questId||a.questId===quest.id,'Challenge changed');Object.assign(user,{sendDay:day,sendCount:count+1,lastSend:at});s.drifts[id]={id,creatorId:u,creatorCountry:user.country,emoji:a.emoji||'',status:'processing',createdAt:at,lastActivityAt:at,views:0,reactions:0,forwards:0,countries:[user.country],visitedCountries:[],achievements:[],discoveryKeys:[],events:[],reports:[],holder:null,leaseUntil:0,stranded:false,quest:a.questId?quest:null};return {id,status:'processing',existing:false,policy:policyFor(s)};}
+ case 'reserveUpload':{assert(/^[a-f0-9]{32}$/.test(a.requestId)&&(!a.emoji||EMOJIS.includes(a.emoji)),'Invalid photo');const id=fileId(u,a.requestId);if(s.drifts[id])return {id,status:s.drifts[id].status,existing:true};assert(!s.garbage.includes(id)&&!(Number.isFinite(s.recentCleanup?.[id])&&at-s.recentCleanup[id]<3600000),'Previous upload is being removed; retry with a new request ID',409);if(Object.hasOwn(a,'localSafetyScore')){const moderation=localDecision(a.localSafetyScore,policyFor(s));assert(moderation.score!==null,'Invalid AI score');if(moderation.decision==='blocked')return {id,status:'blocked',existing:false,rejected:true};}const day=new Date(at).toISOString().slice(0,10),count=user.sendDay===day?user.sendCount:0;assert(count<LIMITS.dailyUploads,'Daily limit reached: 3 photos per UTC day',429);assert(at-user.lastSend>=LIMITS.intervalMs,'Wait 30 seconds between photos',429);assert(Object.keys(s.drifts).length<LIMITS.photos,'Beta photo record limit reached',429);const quest=dailyQuest(at);assert(!a.questId||a.questId===quest.id,'Challenge changed');Object.assign(user,{sendDay:day,sendCount:count+1,lastSend:at});s.drifts[id]={id,creatorId:u,creatorCountry:user.country,emoji:a.emoji||'',status:'processing',createdAt:at,lastActivityAt:at,views:0,reactions:0,forwards:0,countries:[user.country],visitedCountries:[],achievements:[],discoveryKeys:[],events:[],reports:[],holder:null,leaseUntil:0,stranded:false,quest:a.questId?quest:null};return {id,status:'processing',existing:false,policy:policyFor(s)};}
  case 'finishUpload':{
  const d=mine();assert(d.status==='processing','Upload no longer pending');
  const decision=a.success&&['active','pending','blocked'].includes(a.decision)?a.decision:a.success?'pending':'blocked';

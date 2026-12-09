@@ -23,7 +23,8 @@ test('successful deletion releases metadata capacity; unacknowledged files and v
  run(s,internal,'cleanupAck',{ids:[active]},now+hour);
  assert.ok(s.drifts[active]);
  run(s,internal,'cleanupAck',{ids:[expired]},now+hour);
- assert.equal(s.drifts[expired],undefined);assert.deepEqual(s.notices.b,[]);
+ assert.ok(s.drifts[expired].storageDeletedAt);assert.equal(s.notices.b.length,1);
+ run(s,internal,'maintenanceTick',{},now+2*hour);assert.equal(s.drifts[expired],undefined);assert.deepEqual(s.notices.b,[]);
  run(s,a,'deleteMyDrift',{driftId:active},now+hour);s.drifts[active].violationRecorded=true;
  run(s,internal,'cleanupAck',{ids:[active]},now+hour);assert.ok(s.drifts[active].storageDeletedAt);
  run(s,internal,'maintenanceTick',{},now+hour);assert.deepEqual(s.garbage,[]);
@@ -37,4 +38,13 @@ test('scheduled orphan scan only queues old files without live references; retry
  };
  const r=await runMaintenance(call,change,now+2*hour);
  assert.ok(s.garbage.includes(expired));assert.ok(s.garbage.includes(orphan));assert.ok(!s.garbage.includes(active));assert.ok(!s.garbage.includes(fresh));assert.equal(r.queued,1);assert.equal(r.nextOffset,0);
+});
+
+test('orphan acknowledgement quarantines its ID against stale concurrent deletion',()=>{
+ const s=initialState(),requestId='e'.repeat(32);run(s,a,'initializeUser',{country:'SE',accepted:true},now);
+ const id=run(s,a,'reserveUpload',{requestId},now).id;delete s.drifts[id];s.garbage.push(id);
+ run(s,internal,'cleanupAck',{ids:[id]},now+hour);
+ assert.throws(()=>run(s,a,'reserveUpload',{requestId},now+hour+60000),/Previous upload/);
+ run(s,internal,'maintenanceTick',{},now+2*hour);
+ assert.equal(run(s,a,'reserveUpload',{requestId},now+2*hour).id,id);
 });
