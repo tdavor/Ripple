@@ -1,6 +1,7 @@
 // Deliberately bounded closed beta. No client table permissions.
 import {dailyQuest,journeyProgress,passport,activeSpan,DAY,isStranded,pauseJourney} from './journeys.js';
 import {localDecision,policyFor,validPolicy} from './moderation.js';
+import {creditQuest,questStats} from './quests.js';
 import {REACTIONS,EMOJIS,REASONS} from './policy.js';
 import {randomUUID,randomInt,randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -142,13 +143,13 @@ export function run(s,actor,action,a={},at=Date.now()){
  const d=mine();assert(d.status==='processing','Upload no longer pending');
  const decision=a.success&&['active','pending','blocked'].includes(a.decision)?a.decision:a.success?'pending':'blocked';
  d.status=decision;d.moderation={source:'device-unverified',confidence:Number.isFinite(a.score)?a.score:null,reason:decision==='pending'?'Review threshold':decision==='active'?'Below review threshold':'Upload failed'};
- if(decision==='active')Object.assign(d,{activatedAt:at,lastActivityAt:at,activeRunSince:at});
+ if(decision==='active'){Object.assign(d,{activatedAt:at,lastActivityAt:at,activeRunSince:at});creditQuest(user,d.quest,at);}
  if(decision==='blocked'&&!s.garbage.includes(d.id))s.garbage.push(d.id);
  return {id:d.id,status:d.status};}
  case 'myDrifts':{const p=page(Object.values(s.drifts).filter(d=>d.creatorId===u&&d.status!=='processing').sort((a,b)=>b.createdAt-a.createdAt),a.after,30);return {drifts:p.items.map(publicDrift),next:p.next};}
  case 'rippleTimeline':{const d=mine();const start=a.after?Number(a.after):0;assert(Number.isInteger(start)&&start>=0&&start<=d.events.length+1,'Invalid cursor');const events=[{action:'created',country:d.creatorCountry,timestamp:d.createdAt},...d.events.map(({uid,...e})=>e)];return {drift:publicDrift(d),events:events.slice(start,start+100),next:events.length>start+100?String(start+100):null};}
  case 'journey':{const d=mine();return {drift:publicDrift(d),path:d.events.filter(e=>e.action==='viewed').map((e,i)=>({country:e.country,sequence:i+1})),next:null};}
- case 'dailyChallenge':return {quest:dailyQuest(at),serverNow:at,unread:(s.notices[u]||[]).filter(n=>!n.read).length};
+ case 'dailyChallenge':return {quest:dailyQuest(at),serverNow:at,unread:(s.notices[u]||[]).filter(n=>!n.read).length,stats:questStats(user,at)};
  case 'journeyStats':{const p=page(Object.values(s.drifts).filter(d=>d.creatorId===u&&!['processing','blocked'].includes(d.status)),a.after,100);return {items:p.items.map(d=>({...publicDrift(d),activeMs:activeSpan(d,at)})),next:p.next,received:user.received,rescued:user.rescued,countries:[...new Set(Object.values(s.drifts).filter(d=>d.creatorId===u).flatMap(d=>d.visitedCountries))]};}
  case 'discoveries':{const p=page([...(s.notices[u]||[])].reverse(),a.after,40);return {items:p.items,next:p.next,pushEnabled:false,unread:(s.notices[u]||[]).filter(n=>!n.read).length};}
  case 'readDiscoveries':{assert(Array.isArray(a.ids)&&a.ids.length<=40,'Invalid IDs');for(const n of s.notices[u]||[])if(a.ids.includes(n.id))n.read=true;return {ok:true};}
@@ -158,7 +159,7 @@ export function run(s,actor,action,a={},at=Date.now()){
  case 'imageBytes':{assert(d&&((d.creatorId===u&&['pending','active','hidden'].includes(d.status))||(d.status==='active'&&d.holder===u&&d.leaseUntil>at)||(moderator&&!user.suspendedAt&&['pending','active','hidden'].includes(d.status))),'Image unavailable',403);return {fileId:d.id};}
  case 'interact':{assert(d&&d.status==='active'&&d.holder===u&&user.activeDrift===d.id&&d.leaseUntil>at,'Ripple unavailable',409);assert(['reacted','forwarded','skipped','reported','blocked'].includes(a.action),'Invalid action');if(a.action==='reacted'){assert(REACTIONS.includes(a.emoji),'Invalid reaction');const prior=d.events.find(e=>e.uid===u&&e.action==='reacted');if(!prior)addEvent(s,d,'reacted',user.country,u,at,a.emoji);return {ok:true,reaction:prior?.emoji||a.emoji};}if(a.action==='reported')assert(REASONS.includes(a.reason),'Invalid report');if(a.action==='forwarded'){addEvent(s,d,a.action,user.country,u,at);}if(a.action==='reported'){if(!d.reports.some(r=>r.reporter===u))d.reports.push({id:randomUUID(),reporter:u,reason:a.reason,status:'open'});if(reportHold(d))d.status='hidden';}if(a.action==='blocked'||a.block===true)if(!user.blocked.includes(d.creatorId))user.blocked.push(d.creatorId);release(s,d);return {ok:true};}
  case 'moderationQueue':admin();return {items:Object.values(s.drifts).filter(d=>!['deleted','blocked','processing'].includes(d.status)&&!d.suspensionHold&&(['pending','hidden'].includes(d.status)||d.reports.some(r=>r.status==='open'))).map(d=>({...publicDrift(d),moderation:d.moderation,review:d.adminRescan||null,openReports:d.reports.filter(r=>r.status==='open').length}))};
- case 'reviewUpload':admin();assert(d&&d.status==='pending'&&typeof a.approve==='boolean'&&!s.users[d.creatorId]?.suspendedAt,'Not pending');if(a.approve){Object.assign(d,{status:'active',activatedAt:at,lastActivityAt:at,activeRunSince:at});}else{confirmViolation(s,d,at,'Moderator rejected upload');d.status='blocked';}return {ok:true};
+ case 'reviewUpload':admin();assert(d&&d.status==='pending'&&typeof a.approve==='boolean'&&!s.users[d.creatorId]?.suspendedAt,'Not pending');if(a.approve){Object.assign(d,{status:'active',activatedAt:at,lastActivityAt:at,activeRunSince:at});creditQuest(s.users[d.creatorId],d.quest,at);}else{confirmViolation(s,d,at,'Moderator rejected upload');d.status='blocked';}return {ok:true};
  case 'listReports':admin();assert(d,'Ripple unavailable');return {reports:d.reports.filter(r=>r.status==='open').map(({id,reason})=>({id,reason}))};
  case 'moderatorReport':admin();assert(d&&d.status==='hidden'&&REASONS.includes(a.reason)&&!d.reports.some(r=>r.reporter===u),'Invalid report');d.reports.push({id:randomUUID(),reporter:u,reason:a.reason,status:'open'});return {ok:true};
  case 'reviewReport':{admin();

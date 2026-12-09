@@ -51,7 +51,7 @@ class HomeJourneyPanel extends StatefulWidget {
  @override State<HomeJourneyPanel> createState()=>_HomeJourneyPanelState();
 }
 class _HomeJourneyPanelState extends State<HomeJourneyPanel> with WidgetsBindingObserver{
- Map<String,dynamic>? quest;int unread=0;bool busy=false;String? error;
+ Map<String,dynamic>? quest;Map<String,dynamic>? questStats;int unread=0;bool busy=false;String? error;
  Timer? rollover, refreshTimer;
  RippleApi get api=>widget.session.api;
  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);refresh();
@@ -61,7 +61,7 @@ class _HomeJourneyPanelState extends State<HomeJourneyPanel> with WidgetsBinding
  @override void dispose(){WidgetsBinding.instance.removeObserver(this);rollover?.cancel();refreshTimer?.cancel();super.dispose();}
  Future<void> refresh()async{
  if(busy||!mounted)return;setState((){busy=true;error=null;});
- try{final q=await api.call('dailyChallenge');if(!mounted)return;setState((){quest=object(q['quest']);unread=countOf(q['unread']);});rollover?.cancel();final ms=countOf(quest!['expiresAt'])-countOf(q['serverNow']);rollover=Timer(Duration(milliseconds:math.max(1000,ms+1000)),refresh);}
+ try{final q=await api.call('dailyChallenge');if(!mounted)return;setState((){quest=object(q['quest']);questStats=q['stats'] is Map?object(q['stats']):null;unread=countOf(q['unread']);});rollover?.cancel();final ms=countOf(quest!['expiresAt'])-countOf(q['serverNow']);rollover=Timer(Duration(milliseconds:math.max(1000,ms+1000)),refresh);}
  catch(e){if(mounted)setState(()=>error=errorText(e));}
  finally{if(mounted)setState(()=>busy=false);}
  }
@@ -71,8 +71,10 @@ class _HomeJourneyPanelState extends State<HomeJourneyPanel> with WidgetsBinding
  Card(color:panel,child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
  const Text('📷  DAILY QUEST',style:TextStyle(color:red,fontWeight:FontWeight.bold,letterSpacing:1)),
  space(8),Text(quest?['title'] as String? ?? (busy?'Finding today’s challenge…':'Today’s challenge'),style:const TextStyle(fontSize:23,fontWeight:FontWeight.bold)),
- const Text('One photo. Three recipient countries. A special stamp.',style:TextStyle(color:muted)),
- if(quest!=null)...[space(10),Text('Changes daily at 00:00 UTC',style:const TextStyle(color:muted,fontSize:11)),space(10),OutlinedButton(onPressed:()async{await Navigator.push(context,MaterialPageRoute(builder:(_)=>SendScreen(api:api,world:widget.world,country:widget.session.country!,quest:quest)));if(mounted)refresh();},child:const Text('Take the challenge'))]else if(error!=null)TextButton(onPressed:refresh,child:const Text('Try again'))
+ if(quest?['category'] is String)Text(quest!['category'] as String,style:const TextStyle(color:red,fontSize:12)),
+ const Text('Complete one daily challenge. Reach three recipient countries for Quest Explorer.',style:TextStyle(color:muted)),
+ if(questStats!=null)...[space(10),Text(questStats!['completedToday']==true?'✓ Completed today':'🔥 ${countOf(questStats!['currentStreak'])} day streak',style:const TextStyle(color:red,fontWeight:FontWeight.bold)),Text('${countOf(questStats!['completed'])} quests completed',style:const TextStyle(color:muted)),TextButton.icon(onPressed:()=>go(context,QuestProgressScreen(api:api)),icon:const Icon(Icons.emoji_events_outlined),label:const Text('Quest progress'))],
+ if(quest!=null)...[space(10),Text('Changes daily at 00:00 UTC',style:const TextStyle(color:muted,fontSize:11)),space(10),OutlinedButton(onPressed:()async{await Navigator.push(context,MaterialPageRoute(builder:(_)=>SendScreen(api:api,world:widget.world,country:widget.session.country!,quest:quest)));if(mounted)refresh();},child:Text(questStats?['completedToday']==true?'Take another quest photo':'Take the challenge'))]else if(error!=null)TextButton(onPressed:refresh,child:const Text('Try again'))
  ]))),
  ListTile(leading:const Icon(Icons.auto_awesome,color:red),title:const Text('Discoveries'),subtitle:const Text('Surprises along your journeys'),trailing:unread>0?Chip(label:Text('$unread new')):const Icon(Icons.chevron_right),onTap:openDiscoveries),
  ListTile(leading:const Icon(Icons.public,color:red),title:const Text('Country Collection'),subtitle:const Text('Collect passport stamps'),trailing:const Icon(Icons.chevron_right),onTap:()=>go(context,PrivateStatsScreen(api:api,world:widget.world,collectionOnly:true))),
@@ -218,4 +220,38 @@ class _DiscoveriesScreenState extends State<DiscoveriesScreen>{
  ...items.map((d)=>TweenAnimationBuilder<double>(key:ValueKey(d['id']),tween:Tween(begin:d['read']==true?1:.92,end:1),duration:const Duration(milliseconds:500),curve:Curves.easeOutBack,builder:(context,v,child)=>Transform.scale(scale:v,child:child),child:Card(color:panel,child:InkWell(borderRadius:BorderRadius.circular(12),onTap:()async{await read([d['id'] as String]);if(mounted)go(context,PassportScreen(api:widget.api,world:widget.world,id:d['driftId'] as String));},child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[if(d['read']!=true)const Text('NEW DISCOVERY',style:TextStyle(color:red,fontSize:10,letterSpacing:1.5)),...objects(d['notices']).map((n)=>Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Text(message(n),style:const TextStyle(fontSize:16,fontWeight:FontWeight.w600)))),Text(dateLabel(d['createdAt']),style:const TextStyle(color:muted,fontSize:11)),const Align(alignment:Alignment.centerRight,child:Icon(Icons.chevron_right,color:red))])))))),
  if(next!=null)TextButton(onPressed:busy?null:()=>load(more:true),child:const Text('Load more'))
  ]));
+}
+
+// Personal quest milestones are separate from the per-photo Passport badges.
+const questMilestones=<List<dynamic>>[
+ [7,'🌱','Quest Starter'],[30,'🔥','Quest Regular'],[50,'⭐','Quest Master'],[100,'🏆','Quest Legend'],
+];
+class QuestProgressScreen extends StatefulWidget{
+ final RippleApi api;const QuestProgressScreen({super.key,required this.api});
+ @override State<QuestProgressScreen> createState()=>_QuestProgressScreenState();
+}
+class _QuestProgressScreenState extends State<QuestProgressScreen>{
+ Map<String,dynamic>? stats;bool busy=true;String? error;
+ @override void initState(){super.initState();load();}
+ Future<void> load()async{
+  if(mounted)setState((){busy=true;error=null;});
+  try{final r=await widget.api.call('dailyChallenge');if(!mounted)return;
+   if(r['stats'] is! Map)throw StateError('Quest progress is not available yet.');
+   setState(()=>stats=object(r['stats']));
+  }catch(e){if(mounted)setState(()=>error=errorText(e));}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
+ @override Widget build(BuildContext context){
+  final s=stats;final done=countOf(s?['completed']);final earned=(s?['achievements'] is List?(s!['achievements'] as List).map(countOf).toSet():<int>{});
+  final pending=questMilestones.where((m)=>!earned.contains(m[0])).toList();final next=pending.isEmpty?null:pending.first;
+  return Scaffold(appBar:AppBar(title:const Text('Daily Quest Progress'),actions:[IconButton(onPressed:busy?null:load,icon:const Icon(Icons.refresh))]),body:busy?const Center(child:CircularProgressIndicator()):error!=null?Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!),TextButton(onPressed:load,child:const Text('Retry'))])):ListView(padding:const EdgeInsets.all(20),children:[
+   eyebrow('PRIVATE · YOUR DAILY MOMENTS'),space(),title(context,'Your quest journey'),space(12),
+   metrics([['Completed quests',done],['Current streak',countOf(s?['currentStreak'])],['Best streak',countOf(s?['bestStreak'])],['Milestones',earned.length]]),
+   space(16),Text(s?['completedToday']==true?'Today’s quest completed!':'Today’s quest is still open.',style:const TextStyle(color:red,fontWeight:FontWeight.bold)),
+   space(8),const Text('One completion per UTC day. A quest counts when its photo is accepted for circulation. Your progress is personal and stays with your account.',style:TextStyle(color:muted)),
+   space(20),if(next!=null)...[LinearProgressIndicator(value:(done/(next[0] as int)).clamp(0.0,1.0).toDouble()),space(8),Text('Next milestone: ${next[0]} completed quests',style:const TextStyle(color:muted))],
+   space(18),eyebrow('QUEST ACHIEVEMENTS'),space(10),
+   ...questMilestones.map((m)=>Card(color:panel,child:ListTile(leading:Text(earned.contains(m[0])?m[1] as String:'🔒',style:const TextStyle(fontSize:26)),title:Text(m[2] as String),subtitle:Text('${m[0]} completed quests'),trailing:Icon(earned.contains(m[0])?Icons.verified:Icons.lock_outline,color:earned.contains(m[0])?red:muted)))),
+  ]));
+ }
 }

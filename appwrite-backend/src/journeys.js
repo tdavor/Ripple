@@ -1,9 +1,412 @@
 // Journey mechanics are private, deterministic and server-owned. No user scoring.
 export const DAY=86400000;
-export const QUESTS=['Something Blue','Sunset','Coffee','Nature','Your Desk','Window View','Street Sign'];
+export const QUEST_CATALOG=[
+ {
+  "title": "Nature",
+  "category": "Nature"
+ },
+ {
+  "title": "Coffee",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "Street Sign",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "Shadows",
+  "category": "Creativity"
+ },
+ {
+  "title": "Something Blue",
+  "category": "Colors"
+ },
+ {
+  "title": "Local Food",
+  "category": "Culture"
+ },
+ {
+  "title": "Something That Makes You Smile",
+  "category": "Feelings"
+ },
+ {
+  "title": "Sunset",
+  "category": "Nature"
+ },
+ {
+  "title": "Your Desk",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "A Bridge",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "Reflections",
+  "category": "Creativity"
+ },
+ {
+  "title": "Something Red",
+  "category": "Colors"
+ },
+ {
+  "title": "A Traditional Object",
+  "category": "Culture"
+ },
+ {
+  "title": "A Peaceful Scene",
+  "category": "Feelings"
+ },
+ {
+  "title": "Cloud Shapes",
+  "category": "Nature"
+ },
+ {
+  "title": "Window View",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "An Interesting Roof",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "Symmetry",
+  "category": "Creativity"
+ },
+ {
+  "title": "Something Yellow",
+  "category": "Colors"
+ },
+ {
+  "title": "A Piece of Art",
+  "category": "Culture"
+ },
+ {
+  "title": "Something Nostalgic",
+  "category": "Feelings"
+ },
+ {
+  "title": "A Single Flower",
+  "category": "Nature"
+ },
+ {
+  "title": "Breakfast",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "A Brick Wall",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "A Circle",
+  "category": "Creativity"
+ },
+ {
+  "title": "Something Green",
+  "category": "Colors"
+ },
+ {
+  "title": "A Musical Instrument",
+  "category": "Culture"
+ },
+ {
+  "title": "A Small Joy",
+  "category": "Feelings"
+ },
+ {
+  "title": "A Tree",
+  "category": "Nature"
+ },
+ {
+  "title": "Your Favorite Cup",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "An Old Door",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "A Triangle",
+  "category": "Creativity"
+ },
+ {
+  "title": "Something Orange",
+  "category": "Colors"
+ },
+ {
+  "title": "A Craft Detail",
+  "category": "Culture"
+ },
+ {
+  "title": "A Comforting Object",
+  "category": "Feelings"
+ },
+ {
+  "title": "Rain Drops",
+  "category": "Nature"
+ },
+ {
+  "title": "Something You Carry",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "A Staircase",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "A Pattern",
+  "category": "Creativity"
+ },
+ {
+  "title": "Something Purple",
+  "category": "Colors"
+ },
+ {
+  "title": "A Local Ingredient",
+  "category": "Culture"
+ },
+ {
+  "title": "A New Beginning",
+  "category": "Feelings"
+ },
+ {
+  "title": "Morning Light",
+  "category": "Nature"
+ },
+ {
+  "title": "A Book",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "A Public Sculpture",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "A Close-up",
+  "category": "Creativity"
+ },
+ {
+  "title": "Something Pink",
+  "category": "Colors"
+ },
+ {
+  "title": "A Decorative Pattern",
+  "category": "Culture"
+ },
+ {
+  "title": "Something You Appreciate",
+  "category": "Feelings"
+ },
+ {
+  "title": "A Leaf",
+  "category": "Nature"
+ },
+ {
+  "title": "Your Shoes",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "An Interesting Building",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "Lines Leading Away",
+  "category": "Creativity"
+ },
+ {
+  "title": "Black and White",
+  "category": "Colors"
+ },
+ {
+  "title": "A Public Landmark",
+  "category": "Culture"
+ },
+ {
+  "title": "A Moment of Calm",
+  "category": "Feelings"
+ },
+ {
+  "title": "A Stone",
+  "category": "Nature"
+ },
+ {
+  "title": "A Homemade Meal",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "A Bicycle",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "A Silhouette",
+  "category": "Creativity"
+ },
+ {
+  "title": "A Colorful Combination",
+  "category": "Colors"
+ },
+ {
+  "title": "A Traditional Recipe Ingredient",
+  "category": "Culture"
+ },
+ {
+  "title": "Something Surprising",
+  "category": "Feelings"
+ },
+ {
+  "title": "Water in Motion",
+  "category": "Nature"
+ },
+ {
+  "title": "A Favorite Pen",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "A Bench",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "A Frame Within a Frame",
+  "category": "Creativity"
+ },
+ {
+  "title": "A Pastel Color",
+  "category": "Colors"
+ },
+ {
+  "title": "A Cultural Symbol",
+  "category": "Culture"
+ },
+ {
+  "title": "Something Hopeful",
+  "category": "Feelings"
+ },
+ {
+  "title": "The Sky Above",
+  "category": "Nature"
+ },
+ {
+  "title": "A Quiet Moment",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "A Path",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "Light and Dark",
+  "category": "Creativity"
+ },
+ {
+  "title": "A Patch of Green",
+  "category": "Nature"
+ },
+ {
+  "title": "A Simple Snack",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "A Public Fountain",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "Something Curved",
+  "category": "Creativity"
+ },
+ {
+  "title": "Signs of the Season",
+  "category": "Nature"
+ },
+ {
+  "title": "A Spoon",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "A Decorative Fence",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "Three Similar Objects",
+  "category": "Creativity"
+ },
+ {
+  "title": "A Tiny Natural Detail",
+  "category": "Nature"
+ },
+ {
+  "title": "A Key Without Identifying Details",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "A City Detail",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "A Repeating Shape",
+  "category": "Creativity"
+ },
+ {
+  "title": "The Moon",
+  "category": "Nature"
+ },
+ {
+  "title": "A Water Bottle",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "An Interesting Pavement",
+  "category": "City & Architecture"
+ },
+ {
+  "title": "An Unusual Angle",
+  "category": "Creativity"
+ },
+ {
+  "title": "A Clock",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "Texture",
+  "category": "Creativity"
+ },
+ {
+  "title": "A Cozy Corner",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "A Minimal Scene",
+  "category": "Creativity"
+ },
+ {
+  "title": "Something Handmade",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "Something Upside Down",
+  "category": "Creativity"
+ },
+ {
+  "title": "An Everyday Tool",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "A Tiny Object",
+  "category": "Creativity"
+ },
+ {
+  "title": "A Small Collection",
+  "category": "Everyday Life"
+ },
+ {
+  "title": "A Playful Composition",
+  "category": "Creativity"
+ }
+];
+export const QUESTS=QUEST_CATALOG.map(q=>q.title);
 export function dailyQuest(at=Date.now()){
  const day=Math.floor(at/DAY);
- return {id:new Date(day*DAY).toISOString().slice(0,10),title:QUESTS[((day%QUESTS.length)+QUESTS.length)%QUESTS.length],expiresAt:(day+1)*DAY};
+ const q=QUEST_CATALOG[((day%QUEST_CATALOG.length)+QUEST_CATALOG.length)%QUEST_CATALOG.length];
+ return {id:new Date(day*DAY).toISOString().slice(0,10),...q,expiresAt:(day+1)*DAY};
 }
 export const BADGES=[
  ['first_wave','🌊','First Wave','First forward'],
