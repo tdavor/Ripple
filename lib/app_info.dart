@@ -1,11 +1,14 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
-const appVersion='1.5.1';
+const appVersion='1.5.2';
 const appBuild=int.fromEnvironment('RIPPLE_BUILD_NUMBER',defaultValue:6);
 const donationUrl='https://buymeacoffee.com/wjkrddbhyx';
-const repositoryUrl='https://github.com/tdavor/Ripple';
+const repositoryUrl='https://github.com/tdavor/Ripple-Releases';
+const publicReleaseApi='https://api.github.com/repos/tdavor/Ripple-Releases/releases?per_page=30';
 
 Future<void> openExternal(BuildContext context,String url) async {
   try {
@@ -16,9 +19,54 @@ Future<void> openExternal(BuildContext context,String url) async {
 
 bool newerRelease(List<dynamic> v){
   if(v.length!=4||v.any((x)=>x is! int||x<0))return false;
-  final local=[1,5,1,appBuild];
+  final local=[...appVersion.split('.').map(int.parse),appBuild];
   for(var i=0;i<4;i++){if(v[i]!=local[i])return v[i]>local[i];}
   return false;
+}
+
+final releaseTagPattern=RegExp(r'^v(\d+)\.(\d+)\.(\d+)-appwrite-beta\.(\d+)$');
+const requiredApks={'Ripple-arm64-v8a.apk','Ripple-armeabi-v7a.apk','Ripple-x86_64.apk','Ripple-universal.apk'};
+
+Map<String,dynamic>? selectPublicRelease(List<dynamic> releases){
+ Map<String,dynamic>? best;
+ List<int>? bestVersion;
+ for(final item in releases){
+  if(item is! Map||item['draft']!=false||item['tag_name'] is! String||item['assets'] is! List)continue;
+  final tag=item['tag_name'] as String;
+  final match=releaseTagPattern.firstMatch(tag);
+  if(match==null)continue;
+  final version=List<int>.generate(4,(i)=>int.tryParse(match.group(i+1)!)??-1);
+  if(version.any((x)=>x<0))continue;
+  final uploaded=<String>{};
+  for(final a in item['assets']){
+   if(a is Map&&a['name'] is String&&a['state']=='uploaded'&&a['size'] is num&&a['size']>0){
+    uploaded.add(a['name'] as String);
+   }
+  }
+  if(!uploaded.containsAll(requiredApks))continue;
+  bool newer=bestVersion==null;
+  if(bestVersion!=null){for(var i=0;i<4;i++){if(version[i]!=bestVersion[i]){newer=version[i]>bestVersion[i];break;}}}
+  if(newer){bestVersion=version;best={'version':version,'tag':tag};}
+ }
+ return best;
+}
+Future<Map<String,dynamic>> fetchPublicRelease()async{
+ final client=HttpClient()..connectionTimeout=const Duration(seconds:6);
+ try{
+  final request=await client.getUrl(Uri.parse(publicReleaseApi)).timeout(const Duration(seconds:8));
+  request.followRedirects=false;
+  request.headers.set('Accept','application/vnd.github+json');
+  request.headers.set('User-Agent','Ripple-Android');
+  final response=await request.close().timeout(const Duration(seconds:8));
+  if(response.statusCode!=200)throw const RippleFailure('Public release feed unavailable');
+  final bytes=await response.fold<List<int>>(<int>[],(out,chunk){
+   if(out.length+chunk.length>2*1024*1024)throw const RippleFailure('Release feed too large');
+   return out..addAll(chunk);
+  }).timeout(const Duration(seconds:8));
+  final decoded=jsonDecode(utf8.decode(bytes));
+  if(decoded is! List)throw const RippleFailure('Invalid release feed');
+  return {'available':true,'release':selectPublicRelease(decoded)};
+ }finally{client.close(force:true);}
 }
 
 class UpdateChecker {
@@ -28,7 +76,7 @@ class UpdateChecker {
     _busy=true;
     try{
       if(manual&&context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Checking for updates…')));
-      final data=await api.call('checkUpdate').timeout(const Duration(seconds:15));
+      final data=await fetchPublicRelease().timeout(const Duration(seconds:20));
       if(!context.mounted)return;
       if(data['available']!=true)throw const RippleFailure('Release feed unavailable');
       final r=data['release'];
@@ -38,7 +86,7 @@ class UpdateChecker {
         final url='$repositoryUrl/releases/tag/$tag';
         final open=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
           title:const Text('Update available'),
-          content:Text('A newer Ripple beta is available: $tag.\n\nOpen GitHub to download the matching APK. For the private beta, sign in with an authorized GitHub account. Install over the existing app to preserve your session.'),
+          content:Text('A newer Ripple beta is available: $tag.\n\nOpen GitHub to download the matching APK. No GitHub account is required. Install over the existing app to preserve your session.'),
           actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Later')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Open GitHub'))]));
         if(open==true&&context.mounted)await openExternal(context,url);
       }else if(manual){
@@ -66,6 +114,6 @@ class AboutScreen extends StatelessWidget{
   const Text('Photo safety: Image Safety Classifier XS (Owen Elliott, MIT; SwiftFormer base, Apache 2.0). License notices included in the APK.'),
   ListTile(title:const Text('AI model and licenses'),onTap:()=>openExternal(context,'https://huggingface.co/OwenElliott/image-safety-classifier-xs')),
   const Text('Ripple is free to use. Donations are voluntary and do not unlock special privileges.'),
-  ListTile(leading:const Icon(Icons.code),title:const Text('GitHub'),onTap:()=>openExternal(context,repositoryUrl)),
+  ListTile(leading:const Icon(Icons.code),title:const Text('GitHub releases'),onTap:()=>openExternal(context,'$repositoryUrl/releases')),
  ]));
 }

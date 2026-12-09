@@ -1,0 +1,84 @@
+name: Publish Ripple APKs to public Releases
+on:
+  workflow_run:
+    workflows: ["Ripple Android - Appwrite Windows"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing complete private release tag to mirror
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: ripple-public-releases
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'tdavor/Ripple' && github.event.repository.private == true && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == 'tdavor/Ripple')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SOURCE_REPO: tdavor/Ripple
+      DEST_REPO: tdavor/Ripple-Releases
+    steps:
+      - name: Locate complete private release and download only verified APKs
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL_TAG: ${{ inputs.tag }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$MANUAL_TAG" ]]; then
+            tag="$MANUAL_TAG"
+          else
+            tag=$(gh release list --repo "$SOURCE_REPO" --limit 100 --json tagName,isDraft | jq -r --arg suffix ".$RUN_NUMBER" '[.[] | select(.isDraft == false and (.tagName | endswith($suffix)))] | .[0].tagName // empty')
+          fi
+          if [[ -z "$tag" ]]; then
+            echo "No private APK release for this build; nothing to mirror."
+            exit 0
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-appwrite-beta\.[0-9]+$ ]]
+          assets=(Ripple-arm64-v8a.apk Ripple-armeabi-v7a.apk Ripple-x86_64.apk Ripple-universal.apk)
+          info=$(gh release view "$tag" --repo "$SOURCE_REPO" --json isDraft,assets)
+          [[ $(jq -r '.isDraft' <<<"$info") == false ]]
+          mkdir -p "$RUNNER_TEMP/ripple-apks"
+          for name in "${assets[@]}"; do
+            expected=$(jq -er --arg name "$name" '.assets[] | select(.name == $name and .state == "uploaded" and .size > 0) | .size' <<<"$info")
+            gh release download "$tag" --repo "$SOURCE_REPO" --pattern "$name" --dir "$RUNNER_TEMP/ripple-apks"
+            [[ $(stat -c %s "$RUNNER_TEMP/ripple-apks/$name") == "$expected" ]]
+          done
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Mirror only APKs into public repository
+        if: steps.source.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.RIPPLE_RELEASE_TOKEN }}
+          TAG: ${{ steps.source.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::warning::RIPPLE_RELEASE_TOKEN is not configured in the private repository. Public publication skipped."
+            exit 0
+          fi
+          [[ $(gh api "repos/$DEST_REPO" --jq .private) == false ]]
+          assets=(Ripple-arm64-v8a.apk Ripple-armeabi-v7a.apk Ripple-x86_64.apk Ripple-universal.apk)
+          cd "$RUNNER_TEMP/ripple-apks"
+          if gh release view "$TAG" --repo "$DEST_REPO" >/dev/null 2>&1; then
+            echo "Public release already exists; refusing to overwrite. Verify its assets manually."
+            exit 1
+          fi
+          gh release create "$TAG" "${assets[@]}" --repo "$DEST_REPO" --target main --draft --prerelease --title "Ripple $TAG" --notes "Limited beta. Download ARM64 for most modern Android phones or Universal if unsure. Install over the previous version to preserve your account. AI photo screening is on-device. Use non-sensitive test photos; beta capacity is limited."
+          info=$(gh release view "$TAG" --repo "$DEST_REPO" --json isDraft,assets)
+          [[ $(jq -r '.isDraft' <<<"$info") == true ]]
+          for name in "${assets[@]}"; do
+            size=$(jq -er --arg name "$name" '.assets[] | select(.name == $name and .state == "uploaded") | .size' <<<"$info")
+            [[ "$size" == "$(stat -c %s "$name")" ]]
+          done
+          [[ $(jq '.assets | length' <<<"$info") == 4 ]]
+          gh release edit "$TAG" --repo "$DEST_REPO" --draft=false --prerelease
+          echo "Public APKs: https://github.com/$DEST_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
