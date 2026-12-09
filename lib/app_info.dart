@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
-const appVersion='1.5.5';
+const appVersion='1.5.6';
 const appBuild=int.fromEnvironment('RIPPLE_BUILD_NUMBER',defaultValue:6);
 const donationUrl='https://buymeacoffee.com/wjkrddbhyx';
 const repositoryUrl='https://github.com/tdavor/Ripple';

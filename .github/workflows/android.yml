@@ -258,13 +258,13 @@ jobs:
           $dir = $env:RIPPLE_RELEASE_DIR
           $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.apk' -File)
           if ($files.Count -ne 4) { throw 'Missing release APKs.' }
-          $tag = "v1.5.5-appwrite-beta.$env:GITHUB_RUN_NUMBER"
+          $tag = "v1.5.6-appwrite-beta.$env:GITHUB_RUN_NUMBER"
           $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
           $base = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY"
           $payload = @{
             tag_name = $tag
             target_commitish = $env:GITHUB_SHA
-            name = "Ripple 1.5.5 Appwrite beta - build $env:GITHUB_RUN_NUMBER"
+            name = "Ripple 1.5.6 Appwrite beta - build $env:GITHUB_RUN_NUMBER"
             draft = $true
             prerelease = $true
             body = "Limited beta. Optimized release-mode APKs signed with the existing debug key. Choose ARM64 for modern phones, universal if unsure. Image Safety Classifier XS replaces NudeNet. MIT and Apache 2.0 notices bundled. Device-only AI; client scores are unverified. Trusted closed beta only. Flagged content requires human review. Five moderator-confirmed distinct violating photos suspend the account. Limited beta, not production-ready. Cloud recovery not fully verified; use non-sensitive test photos."
@@ -276,12 +276,12 @@ jobs:
             if ($asset.state -ne 'uploaded' -or [long]$asset.size -ne $apk.Length) { throw 'Release asset verification failed; release remains draft.' }
           }
           if ('${{ github.event.repository.private }}' -eq 'true') {
-          $backend = Join-Path $dir 'Ripple-backend-v1.5.5.tar.gz'
+          $backend = Join-Path $dir 'Ripple-backend-v1.5.6.tar.gz'
           tar.exe -czf $backend -C appwrite-backend package.json src
           if ($LASTEXITCODE -ne 0) { throw 'Backend archive creation failed' }
           $entries = @(tar.exe -tzf $backend)
           if ($LASTEXITCODE -ne 0 -or $entries -notcontains 'src/index.js' -or $entries -notcontains 'package.json' -or ($entries | Where-Object { $_ -match '(^|/)(model|node_modules|\.env)(/|$)|\.onnx$' })) { throw 'Backend archive verification failed' }
-          $asset = Invoke-RestMethod -Method Post -Uri ($upload + '?name=Ripple-backend-v1.5.5.tar.gz') -Headers $headers -ContentType 'application/gzip' -InFile $backend
+          $asset = Invoke-RestMethod -Method Post -Uri ($upload + '?name=Ripple-backend-v1.5.6.tar.gz') -Headers $headers -ContentType 'application/gzip' -InFile $backend
           if ($asset.state -ne 'uploaded' -or [long]$asset.size -ne (Get-Item $backend).Length) { throw 'Backend asset verification failed' }
           }
           $published = Invoke-RestMethod -Method Patch -Uri "$base/releases/$($release.id)" -Headers $headers -ContentType 'application/json' -Body '{"draft":false,"prerelease":true}'
