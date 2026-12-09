@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'photo_moderation.dart';
 import 'dart:math';
 import 'dart:typed_data';
@@ -50,14 +51,44 @@ class RippleApi {
  }
  Future<void> log(String event)async{}
 }
+const notificationKinds=['incoming','country','achievement','quest'];
+Map<String,bool> parseNotificationPrefs(dynamic value)=>{for(final kind in notificationKinds)kind:value is Map&&value[kind]==true};
 class Session extends ChangeNotifier {
  final api=RippleApi();bool loading=true,registered=false,moderator=false;String? country,error,userId;
- Future<void> start()async{loading=true;error=null;notifyListeners();try{await api.connect();final r=await api.call('session');registered=r['registered']==true;country=r['country'] as String?;moderator=r['moderator']==true;userId=r['userId'] as String?;}catch(e){error=errorText(e);}finally{loading=false;notifyListeners();}}
- Future<void> refreshRole()async{final r=await api.call('session');moderator=r['moderator']==true;userId=r['userId'] as String?;notifyListeners();}
+ Map<String,bool> notificationPrefs=parseNotificationPrefs(null);
+ String? pushError;bool pushConnecting=false;
+ Push? _push;PushSubscription? _subscription;String? _pushUser;
+ Future<void> _pushQueue=Future.value();bool _disposed=false;
+ bool get notificationsEnabled=>notificationPrefs.values.any((v)=>v);
+ void _notify(){if(!_disposed)notifyListeners();}
+ void _stopPush(){_subscription=null;_push?.close();_push=null;_pushUser=null;}
+ Future<void> syncPush(){
+  _pushQueue=_pushQueue.then((_)async{
+   if(_disposed)return;
+   if(!registered||!notificationsEnabled||userId==null){_stopPush();pushError=null;_notify();return;}
+   if(_subscription!=null&&_pushUser==userId&&pushError==null)return;
+   _stopPush();pushConnecting=true;pushError=null;_notify();
+   final id=userId;final push=Push(RippleApi.client);_push=push;_pushUser=id;
+   push.onError((_){if(!_disposed&&identical(_push,push)){pushError='Push connection unavailable. Retry from Settings.';_notify();}});
+   try{final sub=await push.subscribe(null,(_){},background:true,notifyInForeground:true,retry:true).timeout(const Duration(seconds:20));
+    if(_disposed||!registered||!notificationsEnabled||userId!=id||!identical(_push,push)){sub.unsubscribe();push.close();return;}
+    _subscription=sub;pushError=null;
+   }catch(_){if(identical(_push,push)){_stopPush();pushError='Push connection unavailable. Retry from Settings.';}}
+   finally{pushConnecting=false;_notify();}
+  });return _pushQueue;
+ }
+ Future<void> setNotificationPreference(String kind,bool enabled)async{
+  final r=await api.call('setNotificationPreference',{'kind':kind,'enabled':enabled});
+  notificationPrefs=parseNotificationPrefs(r['notificationPrefs']);_notify();await syncPush();
+ }
+ @override void dispose(){_disposed=true;super.dispose();}
+ Future<void> start()async{loading=true;error=null;notifyListeners();try{await api.connect();final r=await api.call('session');registered=r['registered']==true;country=r['country'] as String?;moderator=r['moderator']==true;userId=r['userId'] as String?;notificationPrefs=parseNotificationPrefs(r['notificationPrefs']);unawaited(syncPush());}catch(e){error=errorText(e);}finally{loading=false;notifyListeners();}}
+ Future<void> refreshRole()async{final r=await api.call('session');moderator=r['moderator']==true;userId=r['userId'] as String?;notificationPrefs=parseNotificationPrefs(r['notificationPrefs']);notifyListeners();unawaited(syncPush());}
  Future<void> restore(String key)async{
+  _stopPush();notificationPrefs=parseNotificationPrefs(null);
   await api.restore(key);
   await start();
  }
- Future<void> register(String code)async{await api.call('initializeUser',{'country':code,'accepted':true});registered=true;country=code;notifyListeners();}
- Future<void> delete()async{await api.call('deleteAccount');try{await api.account.deleteSession(sessionId:'current');}catch(_){}registered=false;moderator=false;country=null;error='Account deleted. Restart Ripple to create a new account.';notifyListeners();}
+ Future<void> register(String code)async{await api.call('initializeUser',{'country':code,'accepted':true});registered=true;country=code;notificationPrefs=parseNotificationPrefs(null);notifyListeners();}
+ Future<void> delete()async{await api.call('deleteAccount');registered=false;notificationPrefs=parseNotificationPrefs(null);_stopPush();try{await api.account.deleteSession(sessionId:'current');}catch(_){}registered=false;moderator=false;country=null;error='Account deleted. Restart Ripple to create a new account.';notifyListeners();}
 }

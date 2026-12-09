@@ -5,6 +5,7 @@ import {localDecision} from './moderation.js';
 import {changeRecordsV3 as changeRecords} from './records.js';
 import {drainGarbage} from './cleanup.js';
 import {runMaintenance} from './maintenance.js';
+import {deliverNotifications} from './notifications.js';
 const files='/storage/buckets/ripple_photos/files';
 export default async ({req,res,error})=>{
  let stage='authentication';
@@ -20,13 +21,15 @@ export default async ({req,res,error})=>{
   if(!endpoint||!project||!key)throw new ApiError('Service unavailable',503);
   // Appwrite injects the trigger and ephemeral key; HTTP callers never dispatch maintenance.
   if(req.headers['x-appwrite-trigger']==='schedule'&&!jwt&&!req.headers['x-appwrite-user-id']){
-   stage='scheduled maintenance';const result=await runMaintenance(call,change);return res.json({result},200,{'cache-control':'no-store'});
+   stage='scheduled maintenance';const {pushTasks,...result}=await runMaintenance(call,change);
+   try{stage='scheduled notifications';result.notifications=await deliverNotifications(call,change,pushTasks);}catch{error('Ripple notification enqueue deferred');result.notifications={deferred:pushTasks.length};}
+   return res.json({result},200,{'cache-control':'no-store'});
   }
   if(!jwt)throw new ApiError('Sign in first',401);
   const account=await call('/account',{jwtOnly:true});if(account.$id!==req.headers['x-appwrite-user-id'])throw new ApiError('Invalid identity',403);
   const actor={id:account.$id,moderator:(account.labels||[]).includes('ripplemoderator')};
   const {action,args={}}=req.bodyJson||{};if(typeof action!=='string'||!args||Array.isArray(args)||typeof args!=='object')throw new ApiError('Invalid request');
-  if(['reserveUpload','finishUpload','cleanupCandidates','cleanupAck','maintenanceTick','maintenanceOrphanQueue'].includes(action))throw new ApiError('Internal action',403);
+  if(['reserveUpload','finishUpload','cleanupCandidates','cleanupAck','maintenanceTick','maintenanceOrphanQueue','notificationAck'].includes(action))throw new ApiError('Internal action',403);
   let result;
   if(action==='adminResources'){
    result=await change(actor,'adminDashboard',{});

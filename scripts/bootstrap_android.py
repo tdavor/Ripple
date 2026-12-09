@@ -67,5 +67,8 @@ subprocess.run([sys.executable, str(root/'scripts/prepare_image_safety.py')], ch
 # Generate a vector launcher icon, replacing the Flutter stock icon.
 res=root/'android/app/src/main/res';drawable=res/'drawable';drawable.mkdir(exist_ok=True)
 (drawable/'ripple_icon.xml').write_text('''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#09090B" android:pathData="M0,0h108v108h-108z"/><path android:fillColor="#00000000" android:strokeColor="#FF414B" android:strokeWidth="3" android:pathData="M54,14a40,40 0,1 0,0,80a40,40 0,1 0,0,-80Z"/><path android:fillColor="#00000000" android:strokeColor="#FF414B" android:strokeWidth="4" android:pathData="M54,27a27,27 0,1 0,0,54a27,27 0,1 0,0,-54Z"/><path android:fillColor="#FF414B" android:pathData="M54,44a10,10 0,1 0,0,20a10,10 0,1 0,0,-20Z"/></vector>''')
-s=manifest.read_text().replace('@mipmap/ic_launcher','@drawable/ripple_icon');manifest.write_text(s)
+(drawable/'ripple_notification.xml').write_text('''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFF" android:pathData="M12,9a3,3 0,1 0,0,6a3,3 0,1 0,0,-6Z"/><path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="1.7" android:pathData="M12,4a8,8 0,1 0,0,16a8,8 0,1 0,0,-16Z"/></vector>''')
+s=manifest.read_text().replace('@mipmap/ic_launcher','@drawable/ripple_icon')
+if 'io.appwrite.flutter.push.notification_icon' not in s:s=s.replace('</application>','<meta-data android:name="io.appwrite.flutter.push.notification_icon" android:resource="@drawable/ripple_notification" />\n    </application>')
+manifest.write_text(s)
 print('Android scaffold ready. Run flutter pub get, then configure Appwrite project defines.')

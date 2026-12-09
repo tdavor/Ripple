@@ -4,7 +4,7 @@
   "type": "module",
   "main": "src/index.js",
   "scripts": {
-    "check": "node --check src/index.js && node --check src/engine.js && node --check src/moderation.js && node --check src/records.js && node --check src/normalized.js && node --check src/cleanup.js && node --check src/maintenance.js && node --check src/quests.js",
+    "check": "node --check src/index.js && node --check src/engine.js && node --check src/moderation.js && node --check src/records.js && node --check src/normalized.js && node --check src/cleanup.js && node --check src/maintenance.js && node --check src/quests.js && node --check src/notifications.js",
     "test": "node --test"
   },
   "dependencies": {

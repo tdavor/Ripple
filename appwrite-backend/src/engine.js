@@ -2,6 +2,7 @@
 import {dailyQuest,journeyProgress,passport,activeSpan,DAY,isStranded,pauseJourney} from './journeys.js';
 import {localDecision,policyFor,validPolicy} from './moderation.js';
 import {creditQuest,questStats} from './quests.js';
+import {KINDS,notificationPreferences,setPreference,prepareNotifications,acknowledgeNotifications} from './notifications.js';
 import {REACTIONS,EMOJIS,REASONS} from './policy.js';
 import {randomUUID,randomInt,randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -73,16 +74,17 @@ export function run(s,actor,action,a={},at=Date.now()){
    if(d.status==='processing'&&at-d.createdAt>600000){deleteDrift(s,d);dirty=true;}
    if(['deleted','blocked'].includes(d.status)&&!d.storageDeletedAt&&!s.garbage.includes(d.id)){s.garbage.push(d.id);dirty=true;}
    if(dirty)changed++;
-  }return {changed,offset:Number.isSafeInteger(s.maintenanceOffset)?s.maintenanceOffset:0};
+  }return {changed,offset:Number.isSafeInteger(s.maintenanceOffset)?s.maintenanceOffset:0,pushTasks:prepareNotifications(s,at)};
  }
  if(actor.internal===true&&action==='maintenanceOrphanQueue'){
   assert(Array.isArray(a.ids)&&a.ids.length<=100&&Number.isInteger(a.offset)&&a.offset>=0&&a.offset<=100000,'Invalid maintenance scan');
   let queued=0;for(const id of a.ids){if(queued>=20)break;if(typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id))continue;const d=s.drifts[id];if(d&&!['deleted','blocked'].includes(d.status))continue;if(!s.garbage.includes(id)){s.garbage.push(id);queued++;}}
   s.maintenanceOffset=a.offset;return {queued};
  }
- if(['cleanupCandidates','cleanupAck','maintenanceTick','maintenanceOrphanQueue'].includes(action))throw new ApiError('Internal action',403);assert(typeof u==='string'&&/^[a-zA-Z0-9_-]{1,36}$/.test(u),'Sign in first',401);const user=Object.hasOwn(s.users,u)?s.users[u]:null;assert(!s.deletedAccounts.includes(u),'Account deleted',403);
+ if(actor.internal===true&&action==='notificationAck'){assert(Array.isArray(a.ids)&&a.ids.length<=8&&a.ids.every(id=>typeof id==='string'&&/^rp-(incoming|country|achievement|quest)-\d+$/.test(id)),'Invalid notification acknowledgement');acknowledgeNotifications(s,a.ids);return {ok:true};}
+ if(['cleanupCandidates','cleanupAck','maintenanceTick','maintenanceOrphanQueue','notificationAck'].includes(action))throw new ApiError('Internal action',403);assert(typeof u==='string'&&/^[a-zA-Z0-9_-]{1,36}$/.test(u),'Sign in first',401);const user=Object.hasOwn(s.users,u)?s.users[u]:null;assert(!s.deletedAccounts.includes(u),'Account deleted',403);
  const d=s.drifts[a.driftId],mine=()=>own(s,u,a.driftId),admin=()=>assert(moderator&&!user?.suspendedAt,'Moderator only',403);
- if(action==='session')return {userId:u,registered:!!user,country:user?.country,moderator:moderator&&!user?.suspendedAt,suspended:!!user?.suspendedAt};
+ if(action==='session')return {userId:u,registered:!!user,country:user?.country,moderator:moderator&&!user?.suspendedAt,suspended:!!user?.suspendedAt,notificationPrefs:notificationPreferences(user)};
  if(action==='restoreAccount'){
   // Only an authenticated, not-yet-registered anonymous account may recover.
   assert(!user&&!moderator,'Restore from the welcome screen on a fresh installation',403);
@@ -149,9 +151,10 @@ export function run(s,actor,action,a={},at=Date.now()){
  case 'myDrifts':{const p=page(Object.values(s.drifts).filter(d=>d.creatorId===u&&d.status!=='processing').sort((a,b)=>b.createdAt-a.createdAt),a.after,30);return {drifts:p.items.map(publicDrift),next:p.next};}
  case 'rippleTimeline':{const d=mine();const start=a.after?Number(a.after):0;assert(Number.isInteger(start)&&start>=0&&start<=d.events.length+1,'Invalid cursor');const events=[{action:'created',country:d.creatorCountry,timestamp:d.createdAt},...d.events.map(({uid,...e})=>e)];return {drift:publicDrift(d),events:events.slice(start,start+100),next:events.length>start+100?String(start+100):null};}
  case 'journey':{const d=mine();return {drift:publicDrift(d),path:d.events.filter(e=>e.action==='viewed').map((e,i)=>({country:e.country,sequence:i+1})),next:null};}
+ case 'setNotificationPreference':assert(KINDS.includes(a.kind)&&typeof a.enabled==='boolean','Invalid notification preference');return {notificationPrefs:setPreference(user,a.kind,a.enabled,at)};
  case 'dailyChallenge':return {quest:dailyQuest(at),serverNow:at,unread:(s.notices[u]||[]).filter(n=>!n.read).length,stats:questStats(user,at)};
  case 'journeyStats':{const p=page(Object.values(s.drifts).filter(d=>d.creatorId===u&&!['processing','blocked'].includes(d.status)),a.after,100);return {items:p.items.map(d=>({...publicDrift(d),activeMs:activeSpan(d,at)})),next:p.next,received:user.received,rescued:user.rescued,countries:[...new Set(Object.values(s.drifts).filter(d=>d.creatorId===u).flatMap(d=>d.visitedCountries))]};}
- case 'discoveries':{const p=page([...(s.notices[u]||[])].reverse(),a.after,40);return {items:p.items,next:p.next,pushEnabled:false,unread:(s.notices[u]||[]).filter(n=>!n.read).length};}
+ case 'discoveries':{const p=page([...(s.notices[u]||[])].reverse(),a.after,40);return {items:p.items,next:p.next,pushEnabled:KINDS.some(k=>user.notificationPrefs?.[k]===true),unread:(s.notices[u]||[]).filter(n=>!n.read).length};}
  case 'readDiscoveries':{assert(Array.isArray(a.ids)&&a.ids.length<=40,'Invalid IDs');for(const n of s.notices[u]||[])if(a.ids.includes(n.id))n.read=true;return {ok:true};}
  case 'openIncoming':{age(s,at);const old=s.drifts[user.activeDrift];if(old?.holder===u&&old.status==='active'&&old.leaseUntil>at)return {drift:incoming(old)};user.activeDrift=null;const choices=Object.values(s.drifts).filter(d=>available(d));if(!choices.length)return {drift:null};user.received++;return {drift:claim(choices[randomInt(choices.length)])};}
  case 'findRescue':{age(s,at);const d=Object.values(s.drifts).find(d=>available(d,true)&&!(a.skip||[]).includes(d.id));return {rescue:!user.activeDrift&&d?{id:d.id,country:d.lastCountry||d.creatorCountry,days:Math.floor((at-d.lastActivityAt)/DAY)}:null,hasIncoming:!!user.activeDrift};}

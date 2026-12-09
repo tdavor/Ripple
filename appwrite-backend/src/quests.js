@@ -10,7 +10,9 @@ export function creditQuest(user,quest,at=Date.now()){
  if(old.some(([a,b])=>day>=a&&day<=b))return;
  const sorted=[...old,[day,day]].sort((a,b)=>a[0]-b[0]),merged=[];
  for(const [a,b] of sorted){const last=merged.at(-1);if(last&&a<=last[1]+1)last[1]=Math.max(last[1],b);else merged.push([a,b]);}
+ const before=questStats(user,at).achievements.length;
  user.questDays=merged;
+ if(questStats(user,at).achievements.length>before)user.questMilestoneAt=at;
 }
 export function questStats(user,at=Date.now()){
  const ranges=user?.questDays||[],today=Math.floor(at/DAY),last=ranges.at(-1);

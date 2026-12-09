@@ -5,7 +5,7 @@ const PAGE=100,GRACE=60*60*1000;
 // One bounded page per hourly invocation. No physical deletion based solely on a Storage listing.
 // The engine rechecks each candidate under the database revision lock and commits its garbage ID.
 export async function runMaintenance(call,change,now=Date.now()){
- const {changed,offset}=await change(actor,'maintenanceTick',{});
+ const {changed,offset,pushTasks=[]}=await change(actor,'maintenanceTick',{});
  const cleanup=await drainGarbage(call,change,actor);
  const q=new URLSearchParams();
  q.append('queries[]',JSON.stringify({method:'limit',values:[PAGE]}));
@@ -18,5 +18,5 @@ export async function runMaintenance(call,change,now=Date.now()){
  // If a page has many eligible files, re-visit the next cycle, not an unbounded loop.
  const next=page.files.length<PAGE||offset+PAGE>=Number(page.total)?0:offset+PAGE;
  const {queued}=await change(actor,'maintenanceOrphanQueue',{ids,offset:next});
- return {changed,deleted:cleanup.deleted,pending:cleanup.pending,queued,nextOffset:next};
+ return {changed,deleted:cleanup.deleted,pending:cleanup.pending,queued,nextOffset:next,pushTasks};
 }
