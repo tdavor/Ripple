@@ -4,6 +4,7 @@ import {checkRelease} from './updates.js';
 import {localDecision} from './moderation.js';
 import {changeRecordsV3 as changeRecords} from './records.js';
 import {drainGarbage} from './cleanup.js';
+import {runMaintenance} from './maintenance.js';
 const files='/storage/buckets/ripple_photos/files';
 export default async ({req,res,error})=>{
  let stage='authentication';
@@ -16,11 +17,16 @@ export default async ({req,res,error})=>{
  };
  const change=(actor,action,args)=>changeRecords(call,actor,action,args);
  try{
-  if(!endpoint||!project||!key||!jwt)throw new ApiError('Sign in first',401);
+  if(!endpoint||!project||!key)throw new ApiError('Service unavailable',503);
+  // Appwrite injects the trigger and ephemeral key; HTTP callers never dispatch maintenance.
+  if(req.headers['x-appwrite-trigger']==='schedule'&&!jwt&&!req.headers['x-appwrite-user-id']){
+   stage='scheduled maintenance';const result=await runMaintenance(call,change);return res.json({result},200,{'cache-control':'no-store'});
+  }
+  if(!jwt)throw new ApiError('Sign in first',401);
   const account=await call('/account',{jwtOnly:true});if(account.$id!==req.headers['x-appwrite-user-id'])throw new ApiError('Invalid identity',403);
   const actor={id:account.$id,moderator:(account.labels||[]).includes('ripplemoderator')};
   const {action,args={}}=req.bodyJson||{};if(typeof action!=='string'||!args||Array.isArray(args)||typeof args!=='object')throw new ApiError('Invalid request');
-  if(['reserveUpload','finishUpload','cleanupCandidates','cleanupAck'].includes(action))throw new ApiError('Internal action',403);
+  if(['reserveUpload','finishUpload','cleanupCandidates','cleanupAck','maintenanceTick','maintenanceOrphanQueue'].includes(action))throw new ApiError('Internal action',403);
   let result;
   if(action==='adminResources'){
    result=await change(actor,'adminDashboard',{});
@@ -61,12 +67,13 @@ export default async ({req,res,error})=>{
    const moderation=localDecision(args.localSafetyScore,reserved.policy);
    try{const form=new FormData();form.append('fileId',reserved.id);form.append('file',new Blob([bytes],{type:'image/jpeg'}),reserved.id+'.jpg');await call(files,{method:'POST',body:form});}
    catch(e){await change(actor,'finishUpload',{driftId:reserved.id,success:false}).catch(()=>{});throw new ApiError('Photo upload failed',503);}
+   // If the reservation was deleted concurrently, the scheduled orphan scan will remove the unattached file.
    result=await change(actor,'finishUpload',{driftId:reserved.id,success:true,...moderation});
   }else if(action==='imageBytes'){const {fileId}=await change(actor,action,args);const bytes=await call(files+'/'+fileId+'/download',{binary:true});result={image:bytes.toString('base64')};}
   else {result=await change(actor,action,args);if(action==='deleteAccount'){await call('/users/'+actor.id+'/sessions',{method:'DELETE'}).catch(()=>{});}}
   // Committed tombstones are the sole source of truth for physical deletion.
   // Failed/timeout deletes stay queued; a missing file is already deleted.
-  if(['session','openIncoming','findRescue','deleteMyDrift','deleteAccount','reviewUpload','reviewReport','adminSetSuspension','sendDrift','adminResources'].includes(action)){
+  if(['deleteMyDrift','deleteAccount','reviewUpload','reviewReport','sendDrift'].includes(action)){
    try{stage='storage cleanup';await drainGarbage(call,change,{...actor,internal:true});}catch{error('Ripple storage cleanup deferred; queued IDs remain for retry');}
   }
   return res.json({result},200,{'cache-control':'no-store'});
