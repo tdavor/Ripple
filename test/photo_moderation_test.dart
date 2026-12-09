@@ -19,10 +19,16 @@ void main() {
       return 0.95;
     });
     try {
+      expect(await PhotoModeration.score(Uint8List(3)), 0.95);
       expect(await PhotoModeration.scan(Uint8List(3)), PhotoSafety.blocked);
+      messenger.setMockMethodCallHandler(PhotoModeration.channel, (_) async => 0.15);
+      expect(await PhotoModeration.score(Uint8List(3)), 0.15);
+      messenger.setMockMethodCallHandler(PhotoModeration.channel, (_) async => double.nan);
+      expect(await PhotoModeration.score(Uint8List(3)), isNull);
       messenger.setMockMethodCallHandler(PhotoModeration.channel, (_) async {
         throw PlatformException(code: 'SCAN_FAILED');
       });
+      expect(await PhotoModeration.score(Uint8List(3)), isNull);
       expect(await PhotoModeration.scan(Uint8List(3)), PhotoSafety.unavailable);
     } finally {
       messenger.setMockMethodCallHandler(PhotoModeration.channel, null);
