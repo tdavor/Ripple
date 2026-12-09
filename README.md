@@ -1,3 +1,7 @@
+# Ripple v1.5.8 — Smart Notifications
+
+Appwrite native Push (existing Flutter SDK, no FCM or external credentials). Four individually opt-in account preferences, default off. Hourly scheduler batches eligible unseen incoming availability (once/day), unread country discoveries, achievements including Daily Quest milestones, and incomplete quest reminders after 17 UTC (once/day). No automatic claiming, no photo or private IDs in previews. Durable bounded outbox and deterministic message IDs prevent duplicate enqueue; failed requests can retry for two hours. Android background delivery is best-effort; no forced foreground service, exact alarm, or battery exemption. Account deletion closes subscriptions. Requires enabled Appwrite Push provider and messages.read/write function scopes. Real handset and live messaging verification required before public release.
+
 # Ripple v1.5.6 — Daily Quests
 
 100 deterministic, globally synchronized daily themes across seven categories. Personal UTC-day completion, current/best streak and milestones at 7/30/50/100 completed days. Completion is credited once when an accepted quest photo first becomes active (including later moderator approval); no credit for pending/rejected uploads. Compact per-user day intervals survive photo cleanup and are removed with the account. The separate per-photo Quest Explorer badge and existing upload limits remain. Progress begins after the new backend is deployed; historical quests are not retroactively counted. Theme matching is honor-based. Direct releases remain in tdavor/Ripple.
