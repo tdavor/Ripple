@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {splitV3,joinV3,readV3,changesV3,writeV3} from './normalized.js';
 import {ApiError,run,readOnly,LIMITS} from './engine.js';
 export const LEGACY='/tablesdb/ripple/tables/beta_state/rows/state';
 const BACKUP='/tablesdb/ripple/tables/beta_state/rows/backup-v1';
@@ -37,7 +38,7 @@ export function diffRows(before,after){
 }
 const encode=encodeURIComponent;
 function params(tx,queries=[]){const q=new URLSearchParams();if(tx)q.set('transactionId',tx);for(const item of queries)q.append('queries[]',JSON.stringify(item));return q.size?'?'+q.toString():'';}
-function marker(row){const parsed=JSON.parse(row.payload);if(parsed.layout===2)return parsed;if(!parsed.users||!parsed.drifts||!parsed.notices)throw new Error('Unknown legacy state');return null;}
+function marker(row){const parsed=JSON.parse(row.payload);if(parsed.layout===2||parsed.layout===3)return parsed;if(!parsed.users||!parsed.drifts||!parsed.notices)throw new Error('Unknown legacy state');return null;}
 async function getRecord(call,id,tx){
  try{const row=await call(RECORDS+'/'+encode(id)+params(tx));return [id,row.payload];}catch(e){if(e.status===404&&id!=='meta')return null;throw e;}
 }
@@ -109,3 +110,38 @@ export async function changeRecords(call,actor,action,args){
   await call(path,{method:'PATCH',body:{commit:true}});return result;
  }catch(e){await call(path,{method:'PATCH',body:{rollback:true}}).catch(()=>{});if(e.status===409)throw new ApiError('Another request is updating Ripple or the migration is too large. Retry or contact moderator.',409);throw e;}
  }
+
+// Layout 3 migration uses the same revision lock and a single transaction.
+// Existing legacy and v2 data is not removed unless the new rows commit atomically.
+export async function changeRecordsV3(call,actor,action,args){
+ if(readOnly.has(action)){
+  for(let retry=0;retry<3;retry++){
+   const root=await call(LEGACY),layout=marker(root);
+   if(!layout)return run(JSON.parse(root.payload),actor,action,args);
+   const rows=layout.layout===3?await readV3(call,null,actor,action,args):await readRecords(call,null,actor,action,args);
+   const end=await call(LEGACY);
+   if(root.revision===end.revision&&root.payload===end.payload)return run(layout.layout===3?joinV3(rows):joinState(rows),actor,action,args);
+  }
+  throw new ApiError('Another request is updating Ripple. Retry.',409);
+ }
+ const tx=await call('/tablesdb/transactions',{method:'POST',body:{}}),txId=tx.$id,path='/tablesdb/transactions/'+encode(txId);
+ try{
+  await call(LEGACY+'/revision/increment',{method:'PATCH',body:{value:1,transactionId:txId}});
+  const root=await call(LEGACY+params(txId)),layout=marker(root);
+  const isV3=layout?.layout===3;
+  const old=isV3?await readV3(call,txId,actor,action,args):layout?await readRecords(call,txId,actor,action,args):new Map();
+  const state=isV3?joinV3(old):layout?joinState(old):JSON.parse(root.payload);
+  const result=run(state,actor,action,args);
+  const next=splitV3(state);
+  // A v2 control row is overwritten, all other old entity rows are deleted.
+  const before=isV3?old:new Map([...old].map(([id,payload])=>['ripple_records/'+id,JSON.stringify({payload})]));
+  const changes=changesV3(before,next);
+  if(changes.length+(layout?.backup?1:0)>80)throw new ApiError('Migration or operation exceeds safe transaction capacity; contact moderator',409);
+  await writeV3(call,changes,txId);
+  if(!isV3){
+   if(layout?.backup)await call(BACKUP+params(txId),{method:'DELETE'});
+   await call(LEGACY,{method:'PATCH',body:{data:{payload:JSON.stringify({layout:3,backup:false})},transactionId:txId}});
+  }
+  await call(path,{method:'PATCH',body:{commit:true}});return result;
+ }catch(e){await call(path,{method:'PATCH',body:{rollback:true}}).catch(()=>{});if(e.status===409)throw new ApiError('Concurrent update or safe transaction limit. Retry or contact moderator.',409);throw e;}
+}

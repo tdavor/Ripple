@@ -1,3 +1,7 @@
+# Ripple v1.5.4 — separate private tables
+
+Seven tables in the existing Free project: users, photos (indexed creatorId), journeys, reactions, reports, cleanup_queue and notifications. One row per photo for each nonempty event/report group; reaction ordering is restored via event indexes. Control remains in ripple_records/meta. Legacy and v2 readers remain supported; first successful mutation migrates to layout 3 atomically, removing old entity rows and old backup. The migration refuses more than 80 row changes rather than losing data. Do not deploy older code after migration commits. Common reads target owner/user/photo records; writes and global views still load a bounded snapshot and use the revision lock. Existing limits unchanged. Requires live migration verification and full test build before release.
+
 # Ripple v1.5.3 — reactions and Storage cleanup
 
 Reactions are optional and idempotent per recipient/photo. The same incoming photo stays claimed until explicit Forward, Skip, Report, Block or lease expiry. The server restores the recipient's selected reaction on reopen. Deploy the matching Appwrite backend before distributing APKs. Committed garbage IDs are physically deleted in bounded batches on selected authenticated requests; failed deletes are retried, 404 counts as success. Terminal records remain as history and count toward the existing metadata limit. No bulk deletion of active/hidden photos. Scheduled idle cleanup, separate normalized tables and live end-to-end verification remain outstanding.
