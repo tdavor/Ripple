@@ -89,18 +89,19 @@ export async function changeRecords(call,actor,action,args){
   const old=layout?await readRecords(call,txId,actor,action,args):new Map();
   const state=layout?joinState(old):JSON.parse(root.payload);
   const result=run(state,actor,action,args);
+  const privacyChange=['deleteAccount','rotateRecoveryKey','disableRecoveryKey','adminFinalizeMigration'].includes(action);
   const next=splitState(state),changes=diffRows(old,next);
   if(!layout){
    // First write migrates the current live snapshot atomically. No old rows are
    // overwritten on failure. Refuse an unexpectedly large legacy migration.
    if(changes.length>MAX_CHANGES)throw new ApiError('Legacy migration too large; contact moderator',409);
-   await call(BACKUP.slice(0,BACKUP.lastIndexOf('/')),{method:'POST',body:{rowId:'backup-v1',data:{payload:root.payload,revision:root.revision},permissions:[],transactionId:txId}});
+   if(!privacyChange)await call(BACKUP.slice(0,BACKUP.lastIndexOf('/')),{method:'POST',body:{rowId:'backup-v1',data:{payload:root.payload,revision:root.revision},permissions:[],transactionId:txId}});
    await writeRows(call,changes,txId);
-   await call(LEGACY,{method:'PATCH',body:{data:{payload:JSON.stringify({layout:2,backup:true})},transactionId:txId}});
+   await call(LEGACY,{method:'PATCH',body:{data:{payload:JSON.stringify({layout:2,backup:!privacyChange})},transactionId:txId}});
   }else{
    await writeRows(call,changes,txId);
    // A historic snapshot must not retain deleted users or superseded recovery secrets.
-   if(layout.backup&&['deleteAccount','rotateRecoveryKey','disableRecoveryKey','adminFinalizeMigration'].includes(action)){
+   if(layout.backup&&privacyChange){
     await call(BACKUP+params(txId),{method:'DELETE'});
     await call(LEGACY,{method:'PATCH',body:{data:{payload:JSON.stringify({layout:2,backup:false})},transactionId:txId}});
    }
