@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {run,initialState} from '../src/engine.js';
-import {decision,scanPhoto} from '../src/moderation.js';
-import sharp from 'sharp';
-import {existsSync} from 'node:fs';
-test('server score policy fails closed',()=>{
- assert.equal(decision([0.1,0.1,0.8]).decision,'active');
- assert.equal(decision([0.2,0.3,0.5]).decision,'pending');
- assert.equal(decision([0.4,0.5,0.1]).decision,'blocked');
- assert.equal(decision([0.1,0.1,0.1]).decision,'pending');
- assert.equal(decision([NaN,0,1]).decision,'pending');
+import {localDecision} from '../src/moderation.js';
+test('untrusted local score validation and exact thresholds',()=>{
+ for(const value of [undefined,null,NaN,Infinity,-0.01,1.01,'0.1'])assert.equal(localDecision(value).score,null);
+ assert.equal(localDecision(0).decision,'active');
+ assert.equal(localDecision(0.3999).decision,'active');
+ assert.equal(localDecision(0.4).decision,'pending');
+ assert.equal(localDecision(0.7999).decision,'pending');
+ assert.equal(localDecision(0.8).decision,'blocked');
+ assert.equal(localDecision(1).decision,'blocked');
 });
 test('five distinct confirmed photos suspend account; raw reports never count',()=>{
  const s=initialState(),owner={id:'owner'},recipient={id:'recipient'},mod={id:'mod',moderator:true};
@@ -46,9 +46,4 @@ test('dismissed report restores held image without penalty; missing score stays 
  run(s,m,'reviewReport',{reportId:s.drifts[id].reports[0].id,confirm:false},now);
  assert.equal(s.drifts[id].status,'active');
  assert.equal(s.users.a.confirmedViolations||0,0);
-});
-test('bundled ONNX runs a synthetic safe image',{skip:!existsSync(new URL('../model/image-safety-classifier-xs.onnx',import.meta.url))},async()=>{
- const jpeg=await sharp({create:{width:320,height:240,channels:3,background:{r:35,g:100,b:150}}}).jpeg().toBuffer();
- const r=await scanPhoto(jpeg);
- assert.notEqual(r.score,null,'model must produce valid score');
 });

@@ -30,10 +30,11 @@ class RippleApi {
  }
  Future<Uint8List> image(String id)async=>base64Decode((await call('imageBytes',{'driftId':id}))['image'] as String);
  Future<Map<String,dynamic>> send(Uint8List bytes,String emoji,String key,{String? questId})async{
-  final safety=await PhotoModeration.scan(bytes);
+  final score=await PhotoModeration.score(bytes);
+   final safety=score==null?PhotoSafety.unavailable:PhotoModeration.classify(score);
   if(safety==PhotoSafety.blocked)throw const RippleFailure('This photo may contain prohibited sexual or graphic content. Please choose another photo.');
   if(safety==PhotoSafety.unavailable)throw const RippleFailure('Photo safety check unavailable. Please try again.');
-  return call('sendDrift',{'image':base64Encode(bytes),'emoji':emoji,'requestId':key,if(questId!=null)'questId':questId});
+  return call('sendDrift',{'image':base64Encode(bytes),'emoji':emoji,'requestId':key,'localSafetyScore':score,if(questId!=null)'questId':questId});
  }
  Future<void> restore(String key)async{
   await connect();

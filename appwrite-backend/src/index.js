@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import {ApiError,run,readOnly} from './engine.js';
 import {checkRelease} from './updates.js';
-import {scanPhoto} from './moderation.js';
+import {localDecision} from './moderation.js';
 const db='/tablesdb/ripple/tables/beta_state/rows/state',files='/storage/buckets/ripple_photos/files';
 const MAX_STATE=262144;
 export default async ({req,res,error})=>{
@@ -40,11 +40,7 @@ export default async ({req,res,error})=>{
   const {action,args={}}=req.bodyJson||{};if(typeof action!=='string'||!args||Array.isArray(args)||typeof args!=='object')throw new ApiError('Invalid request');
   if(['reserveUpload','finishUpload'].includes(action))throw new ApiError('Internal action',403);
   let result;
-  if(action==='moderationHealth'){
-   await change(actor,action,args);
-   const start=Date.now();const testImage=await sharp({create:{width:320,height:240,channels:3,background:{r:35,g:100,b:150}}}).jpeg().toBuffer();
-   result={runtime:'wasm',...(await scanPhoto(testImage)),elapsedMs:Date.now()-start};
-  }else if(action==='checkUpdate'){
+  if(action==='checkUpdate'){
    result=await checkRelease(process.env.RIPPLE_GITHUB_READ_TOKEN);
   }else if(action==='restoreAccount'){
    const verified=await change(actor,action,args);
@@ -55,13 +51,14 @@ export default async ({req,res,error})=>{
    if(typeof token.$id!=='string'||typeof token.secret!=='string')throw new ApiError('Could not restore account',503);
    result={tokenId:token.$id,secret:token.secret};
   }else if(action==='sendDrift'){
+   const moderation=localDecision(args.localSafetyScore);
+   if(moderation.score===null)throw new ApiError('Update Ripple to run the local photo safety check',400);
+   if(moderation.decision==='blocked')throw new ApiError('Photo did not pass the local safety check',400);
    if(typeof args.image!=='string'||args.image.length>250000)throw new ApiError('Photo too large');
    let bytes;try{bytes=await sharp(Buffer.from(args.image,'base64'),{limitInputPixels:4000000}).rotate().resize({width:900,height:900,fit:'inside',withoutEnlargement:true}).jpeg({quality:70}).toBuffer();}catch{throw new ApiError('Invalid photo');}
    if(bytes.length>180000)throw new ApiError('Photo too large');
    const reserved=await change(actor,'reserveUpload',args);
    if(reserved.existing)return res.json({result:reserved});
-   const moderation=await scanPhoto(bytes);
-   if(moderation.decision==='blocked'){result=await change(actor,'finishUpload',{driftId:reserved.id,success:true,...moderation});return res.json({result},200,{'cache-control':'no-store'});}
    try{const form=new FormData();form.append('fileId',reserved.id);form.append('file',new Blob([bytes],{type:'image/jpeg'}),reserved.id+'.jpg');await call(files,{method:'POST',body:form});}
    catch(e){await change(actor,'finishUpload',{driftId:reserved.id,success:false}).catch(()=>{});throw new ApiError('Photo upload failed',503);}
    result=await change(actor,'finishUpload',{driftId:reserved.id,success:true,...moderation});

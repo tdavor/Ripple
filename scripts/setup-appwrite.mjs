@@ -67,7 +67,7 @@ try{
  await column('integer','revision');
  await ensure(row,table+'/rows',{rowId:'state',data:{revision:0,payload:JSON.stringify({users:{},drifts:{},notices:{},garbage:[],deletedAccounts:[]})},permissions:[]},v=>typeof v.payload==='string'&&Number.isInteger(v.revision));
  await ensure(bucket,'/storage/buckets',{bucketId:'ripple_photos',name:'Ripple private photos',permissions:[],fileSecurity:false,enabled:true,maximumFileSize:180000,allowedFileExtensions:['jpg'],compression:'none',encryption:true,antivirus:true},v=>Array.isArray(v.$permissions)&&v.$permissions.length===0&&v.fileSecurity===false&&v.maximumFileSize===180000);
- const desired={functionId:'ripple-api',name:'Ripple API',runtime:'node-22',execute:['users'],entrypoint:'src/index.js',commands:'npm install --omit=dev && npm run selftest',timeout:30,enabled:true,logging:false,scopes};
+ const desired={functionId:'ripple-api',name:'Ripple API',runtime:'node-22',execute:['users'],entrypoint:'src/index.js',commands:'npm install --omit=dev',timeout:30,enabled:true,logging:false,scopes};
  const current=await ensure(fn,'/functions',desired,v=>Array.isArray(v.execute)&&v.execute.length===1&&v.execute[0]==='users'&&v.runtime==='node-22'&&!v.installationId);
  if(current.logging!==false||scopes.some(scope=>!current.scopes?.includes(scope))){
   // Only modify the known Ripple function. users.write is required by the
@@ -77,12 +77,11 @@ try{
   console.log('OK recovery token scope and logging configuration');
  }
 
- execFileSync(process.platform==='win32'?'python':'python3',[join(root,'scripts','prepare_image_safety.py'),'--backend'],{stdio:'inherit'});
  const dir=mkdtempSync(join(tmpdir(),'ripple-appwrite-'));
  try{
   const archive=join(dir,'ripple-api.tar.gz');
-  execFileSync('tar',['-czf',archive,'-C',join(root,'appwrite-backend'),'package.json','src','model','scripts'],{stdio:'inherit'});
-  const data=new FormData();data.append('code',new Blob([readFileSync(archive)],{type:'application/gzip'}),'ripple-api.tar.gz');data.append('entrypoint','src/index.js');data.append('commands','npm install --omit=dev && npm run selftest');data.append('activate','true');
+  execFileSync('tar',['-czf',archive,'-C',join(root,'appwrite-backend'),'package.json','src'],{stdio:'inherit'});
+  const data=new FormData();data.append('code',new Blob([readFileSync(archive)],{type:'application/gzip'}),'ripple-api.tar.gz');data.append('entrypoint','src/index.js');data.append('commands','npm install --omit=dev');data.append('activate','true');
   const deployment=await api(fn+'/deployments','POST',data);
   console.log('Deployment submitted: '+deployment.$id);
   for(let i=0;i<120;i++){const d=await api(fn+'/deployments/'+deployment.$id);console.log('Deployment: '+d.status);
