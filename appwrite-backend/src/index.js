@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import {ApiError} from './engine.js';
 import {checkRelease} from './updates.js';
 import {localDecision} from './moderation.js';
-import {changeRecords} from './records.js';
+import {changeRecordsV3 as changeRecords} from './records.js';
 import {drainGarbage} from './cleanup.js';
 const files='/storage/buckets/ripple_photos/files';
 export default async ({req,res,error})=>{
